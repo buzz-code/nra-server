@@ -440,10 +440,77 @@ describe('BaseEntityService', () => {
         });
       });
 
-      it('should not override existing userId', async () => {
+      it('should force the caller userId for a non-admin', async () => {
         const dtoCopy = { ...mockDto, userId: 456 };
         await service.createOne(mockReq, dtoCopy);
+        expect(dtoCopy.userId).toBe(123);
+      });
+
+      it('should force the caller userId on every bulk item for a non-admin', async () => {
+        const dtoCopy = { bulk: [{ name: 'a', userId: 456 }, { name: 'b', userId: 789 }] };
+        await service.createMany(mockReq, dtoCopy);
+        dtoCopy.bulk.forEach(item => expect(item.userId).toBe(123));
+      });
+
+      it('should drop a client-supplied id on create for a non-admin', async () => {
+        const dtoCopy: any = { ...mockDto, id: 99 };
+        await service.createOne(mockReq, dtoCopy);
+        expect(dtoCopy).not.toHaveProperty('id');
+      });
+
+      it('should keep an explicit userId and id for an admin', async () => {
+        const adminReq = { ...mockReq, auth: { id: 1, permissions: { admin: true } } } as any;
+        const dtoCopy: any = { ...mockDto, userId: 456, id: 99 };
+        await service.createOne(adminReq, dtoCopy);
         expect(dtoCopy.userId).toBe(456);
+        expect(dtoCopy.id).toBe(99);
+      });
+
+      it('should keep an explicit userId when there is no auth (internal call)', () => {
+        const dtoCopy: any = { ...mockDto, userId: 456 };
+        service.insertUserDataBeforeCreate(dtoCopy, undefined);
+        expect(dtoCopy.userId).toBe(456);
+      });
+
+      it('should pin userId on updateOne for a non-admin', async () => {
+        const superSpy = jest.spyOn(TypeOrmCrudService.prototype, 'updateOne').mockResolvedValue({} as any);
+        const dtoCopy: any = { name: 'x', userId: 456 };
+        await service.updateOne(mockReq, dtoCopy);
+        expect(dtoCopy.userId).toBe(123);
+        expect(superSpy).toHaveBeenCalledWith(mockReq, dtoCopy);
+      });
+
+      it('should not touch userId on updateOne for an admin', async () => {
+        jest.spyOn(TypeOrmCrudService.prototype, 'updateOne').mockResolvedValue({} as any);
+        const adminReq = { ...mockReq, auth: { id: 1, permissions: { admin: true } } } as any;
+        const dtoCopy: any = { name: 'x', userId: 456 };
+        await service.updateOne(adminReq, dtoCopy);
+        expect(dtoCopy.userId).toBe(456);
+      });
+
+      it('should require the row to be visible before replaceOne for a non-admin', async () => {
+        const getOneSpy = jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 5 });
+        const superSpy = jest.spyOn(TypeOrmCrudService.prototype, 'replaceOne').mockResolvedValue({} as any);
+        const dtoCopy: any = { name: 'x', userId: 456 };
+        await service.replaceOne(mockReq, dtoCopy);
+        expect(getOneSpy).toHaveBeenCalledWith(mockReq);
+        expect(dtoCopy.userId).toBe(123);
+        expect(superSpy).toHaveBeenCalled();
+      });
+
+      it('should reject replaceOne of a row the non-admin cannot see', async () => {
+        jest.spyOn(service as any, 'getOneOrFail').mockRejectedValue(new Error('not found'));
+        const superSpy = jest.spyOn(TypeOrmCrudService.prototype, 'replaceOne').mockResolvedValue({} as any);
+        await expect(service.replaceOne(mockReq, { name: 'x' } as any)).rejects.toThrow('not found');
+        expect(superSpy).not.toHaveBeenCalled();
+      });
+
+      it('should skip the visibility check on replaceOne for an admin', async () => {
+        const getOneSpy = jest.spyOn(service as any, 'getOneOrFail');
+        jest.spyOn(TypeOrmCrudService.prototype, 'replaceOne').mockResolvedValue({} as any);
+        const adminReq = { ...mockReq, auth: { id: 1, permissions: { admin: true } } } as any;
+        await service.replaceOne(adminReq, { name: 'x' } as any);
+        expect(getOneSpy).not.toHaveBeenCalled();
       });
     });
 

@@ -42,7 +42,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     @Override()
     async createOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
         await validateNotTrialEnded(req.auth, this.dataSource);
-        this.insertUserDataBeforeCreate(dto, getUserIdFromUser(req.auth));
+        this.insertUserDataBeforeCreate(dto, getUserIdFromUser(req.auth), req.auth);
         return super.createOne(req, dto);
     }
 
@@ -50,8 +50,26 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     async createMany(req: CrudRequest<any>, dto: CreateManyDto<DeepPartial<T>>): Promise<T[]> {
         await validateNotTrialEnded(req.auth, this.dataSource);
         const userId = getUserIdFromUser(req.auth);
-        dto.bulk.forEach(item => this.insertUserDataBeforeCreate(item, userId));
+        dto.bulk.forEach(item => this.insertUserDataBeforeCreate(item, userId, req.auth));
         return super.createMany(req, dto);
+    }
+
+    @Override()
+    async updateOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
+        this.pinTenantOnWrite(dto, req.auth);
+        return super.updateOne(req, dto);
+    }
+
+    // The library's replaceOne ignores the auth filter when the row is not found
+    // and re-reads the saved row without it, so a non-admin could overwrite or
+    // read another tenant's row by id. Require the row to be visible first.
+    @Override()
+    async replaceOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
+        if (!isAdmin(req.auth)) {
+            await this.getOneOrFail(req);
+        }
+        this.pinTenantOnWrite(dto, req.auth);
+        return super.replaceOne(req, dto);
     }
 
     private isValidField(field: string, joinOptions: JoinOptions): boolean {
@@ -129,13 +147,29 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
         return this.createBuilder({ ...req.parsed, search }, req.options);
     }
 
-    insertUserDataBeforeCreate(dto: DeepPartial<T>, userId: number) {
+    insertUserDataBeforeCreate(dto: DeepPartial<T>, userId: number, auth?: any) {
+        if (auth && !isAdmin(auth)) {
+            // A client-supplied id would turn the insert into an update of that row.
+            delete (dto as any).id;
+        }
         if (!this.entityColumns.includes('userId')) {
             return;
         }
 
         const item = dto as IHasUserId;
-        item.userId ??= userId;
+        if (auth && !isAdmin(auth)) {
+            item.userId = userId;
+        } else {
+            item.userId ??= userId;
+        }
+    }
+
+    // Non-admins can never move a row into (or create it in) another tenant.
+    protected pinTenantOnWrite(dto: DeepPartial<T>, auth: any) {
+        if (isAdmin(auth) || !this.entityColumns.includes('userId')) {
+            return;
+        }
+        (dto as IHasUserId).userId = getUserIdFromUser(auth);
     }
     async getDataForExport(req: CrudRequest): Promise<any[]> {
         if (this.exportDefinition?.processReqForExport) {
