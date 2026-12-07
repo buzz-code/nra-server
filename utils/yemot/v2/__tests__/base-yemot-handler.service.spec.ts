@@ -244,6 +244,57 @@ describe('BaseYemotHandlerService', () => {
     });
   });
 
+  describe('getUserByDidPhone - webhook secret enforcement', () => {
+    const tokenUser = { ...mockUser, additionalData: { yemotWebhookToken: 'the-token', yemotUrlMigrated: true } };
+    const run = async (callOverrides: any) => {
+      const call = createMockCall(callOverrides);
+      const handler = new TestYemotHandler(dataSource, call as Call, mockCallTracker);
+      jest.spyOn(userRepo, 'findOne').mockResolvedValue({ ...tokenUser } as unknown as User);
+      await handler.testGetUserByDidPhone();
+      return { handler, call };
+    };
+
+    afterEach(() => {
+      delete process.env.YEMOT_LEGACY_ROUTE_DEADLINE;
+    });
+
+    describe('after the legacy-route deadline', () => {
+      beforeEach(() => {
+        process.env.YEMOT_LEGACY_ROUTE_DEADLINE = '2000-01-01';
+      });
+
+      it('accepts a call whose secret matches the token', async () => {
+        const { handler, call } = await run({ req: { params: { secret: 'the-token' } } });
+        expect((handler as any).user).toBeDefined();
+        expect(call.hangup).not.toHaveBeenCalled();
+      });
+
+      it('rejects a call with a wrong secret', async () => {
+        const { handler, call } = await run({ req: { params: { secret: 'guessed' } } });
+        expect((handler as any).user).toBeUndefined();
+        expect(call.hangup).toHaveBeenCalled();
+      });
+
+      it('rejects a call with no secret', async () => {
+        const { handler, call } = await run({});
+        expect((handler as any).user).toBeUndefined();
+        expect(call.hangup).toHaveBeenCalled();
+      });
+
+      it('accepts simulator calls without a secret', async () => {
+        const { handler, call } = await run({ req: { isYemotSimulation: true } });
+        expect((handler as any).user).toBeDefined();
+        expect(call.hangup).not.toHaveBeenCalled();
+      });
+    });
+
+    it('accepts any call when no deadline is configured', async () => {
+      const { handler, call } = await run({ req: { params: { secret: 'guessed' } } });
+      expect((handler as any).user).toBeDefined();
+      expect(call.hangup).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getTextDataByUserId', () => {
     it('should retrieve text from TextByUser repository', async () => {
       handler.setUser(mockUser);

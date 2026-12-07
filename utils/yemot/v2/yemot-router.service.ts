@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -41,6 +42,12 @@ export type ContentData = { value?: string | null; filepath?: string | null };
 // The `:secret` path segment is only present on the /yemot/handle-call/:secret
 // mount (see setupYemotRouter) - yemot-router2 keeps call.req pointed at the
 // current request, so this is available with no extra bookkeeping.
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(String(a));
+  const right = Buffer.from(String(b));
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
 function getWebhookSecret(call: Call): string | undefined {
   return (call.req?.params as Record<string, string>)?.secret;
 }
@@ -300,6 +307,21 @@ export class BaseYemotHandlerService {
     }
     this.user = user;
     await this.syncYemotUrlMigrationStatus();
+    if (!this.hasValidWebhookSecret()) {
+      this.logger.warn(`Rejecting call for user ${user.id}: webhook secret missing or does not match`);
+      this.user = undefined;
+      return this.hangupWithMessage(YEMOT_LEGACY_ROUTE_EXPIRED_MESSAGE);
+    }
+  }
+
+  // After the legacy-route deadline, the :secret path segment must match the
+  // user's yemotWebhookToken (ApiDID alone is caller-controlled). Before the
+  // deadline, or with no deadline set, calls are accepted as before.
+  private hasValidWebhookSecret(): boolean {
+    if (isSimulation(this.call) || !isPastYemotLegacyRouteDeadline()) return true;
+    const secret = getWebhookSecret(this.call);
+    const token = this.user?.additionalData?.yemotWebhookToken;
+    return Boolean(secret) && Boolean(token) && safeEqual(secret, token);
   }
 
   // Re-derives yemotUrlMigrated from the actual request each call, so a
