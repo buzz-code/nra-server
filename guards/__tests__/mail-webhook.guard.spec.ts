@@ -20,9 +20,15 @@ describe('MailWebhookGuard', () => {
     process.env.MAIL_WEBHOOK_SECRET = originalSecret;
   });
 
-  it('passes through when MAIL_WEBHOOK_SECRET is not configured', () => {
+  it('rejects when MAIL_WEBHOOK_SECRET is not configured', () => {
     delete process.env.MAIL_WEBHOOK_SECRET;
-    expect(guard.canActivate(contextWithHeader({}))).toBe(true);
+    expect(() => guard.canActivate(contextWithHeader({}))).toThrow(UnauthorizedException);
+    expect(() => guard.canActivate(contextWithHeader({ 'x-webhook-secret': '' }))).toThrow(UnauthorizedException);
+  });
+
+  it('rejects a secret of a different length', () => {
+    process.env.MAIL_WEBHOOK_SECRET = 'shh';
+    expect(() => guard.canActivate(contextWithHeader({ 'x-webhook-secret': 'shhh' }))).toThrow(UnauthorizedException);
   });
 
   it('rejects when the secret is configured but missing from the request', () => {
