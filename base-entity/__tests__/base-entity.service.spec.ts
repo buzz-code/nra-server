@@ -453,18 +453,18 @@ describe('BaseEntityService', () => {
         dtoCopy.bulk.forEach(item => expect(item.userId).toBe(123));
       });
 
-      it('should drop a client-supplied id on create for a non-admin', async () => {
+      it('should drop a client-supplied id on create', async () => {
         const dtoCopy: any = { ...mockDto, id: 99 };
         await service.createOne(mockReq, dtoCopy);
         expect(dtoCopy).not.toHaveProperty('id');
       });
 
-      it('should keep an explicit userId and id for an admin', async () => {
+      it('should keep an explicit userId but drop the id for an admin', async () => {
         const adminReq = { ...mockReq, auth: { id: 1, permissions: { admin: true } } } as any;
         const dtoCopy: any = { ...mockDto, userId: 456, id: 99 };
         await service.createOne(adminReq, dtoCopy);
         expect(dtoCopy.userId).toBe(456);
-        expect(dtoCopy.id).toBe(99);
+        expect(dtoCopy).not.toHaveProperty('id');
       });
 
       it('should keep an explicit userId when there is no auth (internal call)', () => {
@@ -489,7 +489,7 @@ describe('BaseEntityService', () => {
         expect(dtoCopy.userId).toBe(456);
       });
 
-      it('should require the row to be visible before replaceOne for a non-admin', async () => {
+      it('should require the row to be visible before replaceOne', async () => {
         const getOneSpy = jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 5 });
         const superSpy = jest.spyOn(TypeOrmCrudService.prototype, 'replaceOne').mockResolvedValue({} as any);
         const dtoCopy: any = { name: 'x', userId: 456 };
@@ -506,12 +506,10 @@ describe('BaseEntityService', () => {
         expect(superSpy).not.toHaveBeenCalled();
       });
 
-      it('should reject every write when the auth filter is NO_DATA_FILTER', async () => {
+      it('should reject creates when the auth filter is NO_DATA_FILTER', async () => {
         const noDataReq = { ...mockReq, parsed: { ...mockReq.parsed, search: { $and: [NO_DATA_FILTER] } } } as any;
         await expect(service.createOne(noDataReq, { name: 'x' } as any)).rejects.toThrow(ForbiddenException);
         await expect(service.createMany(noDataReq, { bulk: [{ name: 'x' }] } as any)).rejects.toThrow(ForbiddenException);
-        await expect(service.updateOne(noDataReq, { name: 'x' } as any)).rejects.toThrow(ForbiddenException);
-        await expect(service.replaceOne(noDataReq, { name: 'x' } as any)).rejects.toThrow(ForbiddenException);
       });
 
       it('should allow writes when the auth filter is a tenant filter', async () => {
@@ -519,12 +517,14 @@ describe('BaseEntityService', () => {
         await expect(service.createOne(tenantReq, { name: 'x' } as any)).resolves.toBeDefined();
       });
 
-      it('should skip the visibility check on replaceOne for an admin', async () => {
-        const getOneSpy = jest.spyOn(service as any, 'getOneOrFail');
+      it('should run the visibility check on replaceOne for an admin too', async () => {
+        const getOneSpy = jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 5 });
         jest.spyOn(TypeOrmCrudService.prototype, 'replaceOne').mockResolvedValue({} as any);
         const adminReq = { ...mockReq, auth: { id: 1, permissions: { admin: true } } } as any;
-        await service.replaceOne(adminReq, { name: 'x' } as any);
-        expect(getOneSpy).not.toHaveBeenCalled();
+        const dtoCopy: any = { name: 'x', userId: 456 };
+        await service.replaceOne(adminReq, dtoCopy);
+        expect(getOneSpy).toHaveBeenCalledWith(adminReq);
+        expect(dtoCopy.userId).toBe(456);
       });
     });
 

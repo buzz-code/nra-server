@@ -42,38 +42,36 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
 
     @Override()
     async createOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
-        this.assertCanWrite(req);
+        this.assertCanCreate(req);
         await validateNotTrialEnded(req.auth, this.dataSource);
-        this.insertUserDataBeforeCreate(dto, getUserIdFromUser(req.auth), req.auth);
+        this.insertUserDataBeforeCreate(dto, getUserIdFromUser(req.auth));
         return super.createOne(req, dto);
     }
 
     @Override()
     async createMany(req: CrudRequest<any>, dto: CreateManyDto<DeepPartial<T>>): Promise<T[]> {
-        this.assertCanWrite(req);
+        this.assertCanCreate(req);
         await validateNotTrialEnded(req.auth, this.dataSource);
         const userId = getUserIdFromUser(req.auth);
-        dto.bulk.forEach(item => this.insertUserDataBeforeCreate(item, userId, req.auth));
+        dto.bulk.forEach(item => this.insertUserDataBeforeCreate(item, userId));
         return super.createMany(req, dto);
     }
 
+    // The library's updateOne loads the row through the auth filter first, so only
+    // the userId in the payload needs pinning.
     @Override()
     async updateOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
-        this.assertCanWrite(req);
-        this.pinTenantOnWrite(dto, req.auth);
+        this.applyUserId(dto, getUserIdFromUser(req.auth));
         return super.updateOne(req, dto);
     }
 
-    // The library's replaceOne ignores the auth filter when the row is not found
-    // and re-reads the saved row without it, so a non-admin could overwrite or
-    // read another tenant's row by id. Require the row to be visible first.
+    // The library's replaceOne ignores a "not found" from the auth-filtered lookup
+    // and saves by id anyway, so it could overwrite another tenant's row (or create one).
+    // Require the row to exist and be visible first.
     @Override()
     async replaceOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
-        this.assertCanWrite(req);
-        if (!isAdmin(req.auth)) {
-            await this.getOneOrFail(req);
-        }
-        this.pinTenantOnWrite(dto, req.auth);
+        await this.getOneOrFail(req);
+        this.applyUserId(dto, getUserIdFromUser(req.auth));
         return super.replaceOne(req, dto);
     }
 
@@ -152,38 +150,31 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
         return this.createBuilder({ ...req.parsed, search }, req.options);
     }
 
-    insertUserDataBeforeCreate(dto: DeepPartial<T>, userId: number, auth?: any) {
-        if (auth && !isAdmin(auth)) {
-            // A client-supplied id would turn the insert into an update of that row.
-            delete (dto as any).id;
-        }
-        if (!this.entityColumns.includes('userId')) {
-            return;
-        }
-
-        const item = dto as IHasUserId;
-        if (auth && !isAdmin(auth)) {
-            item.userId = userId;
-        } else {
-            item.userId ??= userId;
-        }
+    insertUserDataBeforeCreate(dto: DeepPartial<T>, userId: number) {
+        // A client-supplied id would turn the insert into an update of that row.
+        delete (dto as any).id;
+        this.applyUserId(dto, userId);
     }
 
-    // The auth filter only limits reads. A caller whose filter is NO_DATA_FILTER
-    // (no permission for this resource) must not be able to write it either.
-    protected assertCanWrite(req: CrudRequest<any>) {
+    // A row always belongs to the caller's tenant. Admins and internal calls have
+    // no tenant (userId is undefined), so they keep the userId they sent.
+    protected applyUserId(dto: DeepPartial<T>, userId: number | undefined) {
+        if (!this.entityColumns.includes('userId') || userId === undefined) {
+            return;
+        }
+        (dto as IHasUserId).userId = userId;
+    }
+
+    // The auth filter only limits reads, and a create has no lookup to filter.
+    // A caller whose filter is NO_DATA_FILTER (no permission for this resource)
+    // must not be able to create rows in it. Update/replace/delete are covered
+    // by the auth-filtered lookup that runs before them.
+    protected assertCanCreate(req: CrudRequest<any>) {
         if ((req.parsed?.search as any)?.$and?.[0] === NO_DATA_FILTER) {
             throw new ForbiddenException();
         }
     }
 
-    // Non-admins can never move a row into (or create it in) another tenant.
-    protected pinTenantOnWrite(dto: DeepPartial<T>, auth: any) {
-        if (isAdmin(auth) || !this.entityColumns.includes('userId')) {
-            return;
-        }
-        (dto as IHasUserId).userId = getUserIdFromUser(auth);
-    }
     async getDataForExport(req: CrudRequest): Promise<any[]> {
         if (this.exportDefinition?.processReqForExport) {
             return this.exportDefinition.processReqForExport(req, this.getDataForExportInner.bind(this));
