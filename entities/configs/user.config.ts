@@ -24,9 +24,9 @@ function assertCanWriteUsers(auth: any, dtos: any[] = []) {
     if (!hasPermission(auth, permissionKeys.showUsersData)) {
         throw new ForbiddenException();
     }
-    if (dtos.some(dto => dto?.permissions?.admin)) {
-        throw new ForbiddenException();
-    }
+    // Only admins manage permissions. The field is dropped, not rejected,
+    // because edit forms send the whole record back.
+    dtos.forEach(dto => { if (dto) delete dto.permissions; });
 }
 
 class UserService<T extends Entity | User> extends BaseEntityService<T> {

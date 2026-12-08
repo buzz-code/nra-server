@@ -56,14 +56,23 @@ describe('userConfig write guards', () => {
     await expect(service.deleteOne({ auth: user })).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('rejects granting admin without being admin', async () => {
-    await expect(service.createOne({ auth: manager }, { permissions: { admin: true } })).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(service.createMany({ auth: manager }, { bulk: [{ permissions: { admin: true } }] })).rejects.toBeInstanceOf(ForbiddenException);
+  it('drops permissions sent by a non-admin', async () => {
+    const one: any = { name: 'n', permissions: { admin: true } };
+    const bulk: any = { bulk: [{ permissions: { showUsersData: true } }] };
+    const upd: any = { permissions: { admin: true } };
+    await service.createOne({ auth: manager }, one);
+    await service.createMany({ auth: manager }, bulk);
+    await service.updateOne({ auth: manager }, upd);
+    expect(one).toEqual({ name: 'n' });
+    expect(bulk.bulk[0]).not.toHaveProperty('permissions');
+    expect(upd).not.toHaveProperty('permissions');
   });
 
   it('lets showUsersData users and admins write', async () => {
     await expect(service.updateOne({ auth: manager }, { name: 'n' })).resolves.toBe('ok');
-    await expect(service.createOne({ auth: admin }, { permissions: { admin: true } })).resolves.toBe('ok');
+    const adminDto: any = { permissions: { admin: true } };
+    await expect(service.createOne({ auth: admin }, adminDto)).resolves.toBe('ok');
+    expect(adminDto.permissions).toEqual({ admin: true });
     await expect(service.deleteOne({ auth: admin })).resolves.toBe('ok');
   });
 });
