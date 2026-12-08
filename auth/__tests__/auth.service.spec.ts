@@ -532,7 +532,7 @@ describe('AuthService', () => {
                 await service.updateProfile(userId, { mailAddressAlias: ' My.School ' });
 
                 expect(userRepository.findOne).toHaveBeenCalledWith({ where: { mailAddressAlias: 'my.school', id: expect.anything() } });
-                expect(httpService.post).toHaveBeenCalledWith(mailWorkflowUrls.validateMailQnique, { alias: 'my.school' });
+                expect(httpService.post).toHaveBeenCalledWith(mailWorkflowUrls.validateMailQnique, { alias: 'my.school' }, { headers: {} });
                 expect(userRepository.update).toHaveBeenCalledWith(userId, { mailAddressAlias: 'my.school' });
             });
 

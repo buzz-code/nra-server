@@ -1,6 +1,6 @@
 import { HttpService } from '@nestjs/axios';
 import { BadRequestException, CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
-import { mailWorkflowUrls } from '@shared/config/mail-workflows';
+import { getMailWorkflowRequestConfig, mailWorkflowUrls } from '@shared/config/mail-workflows';
 import { MailAddress } from '@shared/entities/MailAddress.entity';
 import { Request } from 'express';
 import { firstValueFrom, Observable, switchMap, tap, throwError } from 'rxjs';
@@ -16,7 +16,7 @@ export class MailAddressUpdateInterceptor implements NestInterceptor {
             return next.handle();
         }
 
-        return this.httpService.post(mailWorkflowUrls.validateMailQnique, body)
+        return this.httpService.post(mailWorkflowUrls.validateMailQnique, body, getMailWorkflowRequestConfig())
             .pipe(
                 switchMap(validationResponse => {
                     if (body.alias && !validationResponse.data.valid) {
@@ -39,7 +39,7 @@ export class MailAddressUpdateInterceptor implements NestInterceptor {
                 serverName: process.env.DOMAIN_NAME,
             };
             const { data } = await firstValueFrom(
-                this.httpService.post(mailWorkflowUrls.saveMailAddress, body)
+                this.httpService.post(mailWorkflowUrls.saveMailAddress, body, getMailWorkflowRequestConfig())
             );
             console.log('saved mail_address', data);
         } catch (e) {

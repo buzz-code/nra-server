@@ -79,7 +79,7 @@ describe('MailAddressUpdateInterceptor', () => {
             expect.objectContaining({
               alias: 'test-alias',
               entity: 'test-entity',
-            })
+            }), { headers: {} }
           );
           expect(result).toBeDefined();
           expect(result.alias).toBe('test-alias');
@@ -143,7 +143,7 @@ describe('MailAddressUpdateInterceptor', () => {
             expect.objectContaining({
               alias: 'test-alias',
               entity: 'test-entity',
-            })
+            }), { headers: {} }
           );
           expect(result).toBeDefined();
           done();
@@ -179,7 +179,7 @@ describe('MailAddressUpdateInterceptor', () => {
             expect.objectContaining({
               alias: 'test-alias',
               entity: 'test-entity',
-            })
+            }), { headers: {} }
           );
           expect(result).toBeDefined();
           done();
