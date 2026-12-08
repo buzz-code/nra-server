@@ -3,7 +3,8 @@ import { BaseEntityService } from '../base-entity.service';
 import { Repository, DataSource, SelectQueryBuilder } from 'typeorm';
 import { MailSendService } from '@shared/utils/mail/mail-send.service';
 import { CrudRequest } from '@dataui/crud';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { NO_DATA_FILTER } from '@shared/auth/crud-auth.filter';
 import { TypeOrmCrudService } from '@dataui/crud-typeorm';
 import { validateNotTrialEnded } from '../base-entity.util';
 import { ENTITY_EXPORTER, ENTITY_REPOSITORY } from '../interface';
@@ -503,6 +504,19 @@ describe('BaseEntityService', () => {
         const superSpy = jest.spyOn(TypeOrmCrudService.prototype, 'replaceOne').mockResolvedValue({} as any);
         await expect(service.replaceOne(mockReq, { name: 'x' } as any)).rejects.toThrow('not found');
         expect(superSpy).not.toHaveBeenCalled();
+      });
+
+      it('should reject every write when the auth filter is NO_DATA_FILTER', async () => {
+        const noDataReq = { ...mockReq, parsed: { ...mockReq.parsed, search: { $and: [NO_DATA_FILTER] } } } as any;
+        await expect(service.createOne(noDataReq, { name: 'x' } as any)).rejects.toThrow(ForbiddenException);
+        await expect(service.createMany(noDataReq, { bulk: [{ name: 'x' }] } as any)).rejects.toThrow(ForbiddenException);
+        await expect(service.updateOne(noDataReq, { name: 'x' } as any)).rejects.toThrow(ForbiddenException);
+        await expect(service.replaceOne(noDataReq, { name: 'x' } as any)).rejects.toThrow(ForbiddenException);
+      });
+
+      it('should allow writes when the auth filter is a tenant filter', async () => {
+        const tenantReq = { ...mockReq, parsed: { ...mockReq.parsed, search: { $and: [{ userId: 123 }] } } } as any;
+        await expect(service.createOne(tenantReq, { name: 'x' } as any)).resolves.toBeDefined();
       });
 
       it('should skip the visibility check on replaceOne for an admin', async () => {

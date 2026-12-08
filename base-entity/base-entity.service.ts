@@ -16,6 +16,7 @@ import { getAsNumberArray } from "@shared/utils/queryParam.util";
 import { fixTimezoneShift } from "@shared/utils/entity/fixTimezoneShift.util";
 import { getBulkEditFieldsByColumnType, getBulkEditUpdate, validateBulkEditUpdate } from "@shared/utils/entity/bulkEdit.util";
 import { validateNotTrialEnded } from "./base-entity.util";
+import { NO_DATA_FILTER } from "@shared/auth/crud-auth.filter";
 
 export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     @InjectEntityExporter private exportDefinition: ExportDefinition;
@@ -41,6 +42,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
 
     @Override()
     async createOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
+        this.assertCanWrite(req);
         await validateNotTrialEnded(req.auth, this.dataSource);
         this.insertUserDataBeforeCreate(dto, getUserIdFromUser(req.auth), req.auth);
         return super.createOne(req, dto);
@@ -48,6 +50,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
 
     @Override()
     async createMany(req: CrudRequest<any>, dto: CreateManyDto<DeepPartial<T>>): Promise<T[]> {
+        this.assertCanWrite(req);
         await validateNotTrialEnded(req.auth, this.dataSource);
         const userId = getUserIdFromUser(req.auth);
         dto.bulk.forEach(item => this.insertUserDataBeforeCreate(item, userId, req.auth));
@@ -56,6 +59,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
 
     @Override()
     async updateOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
+        this.assertCanWrite(req);
         this.pinTenantOnWrite(dto, req.auth);
         return super.updateOne(req, dto);
     }
@@ -65,6 +69,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     // read another tenant's row by id. Require the row to be visible first.
     @Override()
     async replaceOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
+        this.assertCanWrite(req);
         if (!isAdmin(req.auth)) {
             await this.getOneOrFail(req);
         }
@@ -161,6 +166,14 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
             item.userId = userId;
         } else {
             item.userId ??= userId;
+        }
+    }
+
+    // The auth filter only limits reads. A caller whose filter is NO_DATA_FILTER
+    // (no permission for this resource) must not be able to write it either.
+    protected assertCanWrite(req: CrudRequest<any>) {
+        if ((req.parsed?.search as any)?.$and?.[0] === NO_DATA_FILTER) {
+            throw new ForbiddenException();
         }
     }
 
