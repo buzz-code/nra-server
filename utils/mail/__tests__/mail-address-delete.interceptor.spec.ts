@@ -70,7 +70,8 @@ describe('MailAddressDeleteInterceptor', () => {
             {
               ...mockMailAddress,
               serverName: 'test.domain',
-            }
+            },
+            { headers: {} }
           );
           done();
         },
@@ -92,7 +93,8 @@ describe('MailAddressDeleteInterceptor', () => {
             {
               ...mockMailAddress,
               serverName: 'test.domain',
-            }
+            },
+            { headers: {} }
           );
           done();
         },
@@ -126,7 +128,8 @@ describe('MailAddressDeleteInterceptor', () => {
             expect.any(String),
             expect.objectContaining({
               serverName: 'test.domain',
-            })
+            }),
+            { headers: {} }
           );
           done();
         },

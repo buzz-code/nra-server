@@ -12,7 +12,7 @@ import * as cookie from 'cookie';
 import { IAuthenticatedUser } from './auth.types';
 import { getYemotLegacyRouteDeadline } from '@shared/utils/yemot/yemot-legacy-route.util';
 import { IUserInitializationService, USER_INITIALIZATION_SERVICE } from './user-initialization.interface';
-import { mailWorkflowUrls } from '@shared/config/mail-workflows';
+import { getMailWorkflowRequestConfig, mailWorkflowUrls } from '@shared/config/mail-workflows';
 
 const MAIL_ALIAS_REGEX = /^[a-z0-9._-]{3,64}$/;
 // Default sender used when a user has no alias - must never be claimed by a single user
@@ -214,7 +214,7 @@ export class AuthService {
 
     let isValid: boolean;
     try {
-      const { data } = await firstValueFrom(this.httpService.post(mailWorkflowUrls.validateMailQnique, { alias }));
+      const { data } = await firstValueFrom(this.httpService.post(mailWorkflowUrls.validateMailQnique, { alias }, getMailWorkflowRequestConfig()));
       isValid = Boolean(data?.valid);
     } catch (e) {
       console.log('could not validate mail alias uniqueness', e);

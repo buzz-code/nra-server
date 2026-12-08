@@ -1,6 +1,6 @@
 import { HttpService } from '@nestjs/axios';
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
-import { mailWorkflowUrls } from '@shared/config/mail-workflows';
+import { getMailWorkflowRequestConfig, mailWorkflowUrls } from '@shared/config/mail-workflows';
 import { MailAddress } from '@shared/entities/MailAddress.entity';
 import { firstValueFrom, Observable, tap } from 'rxjs';
 
@@ -24,7 +24,7 @@ export class MailAddressDeleteInterceptor implements NestInterceptor {
                 serverName: process.env.DOMAIN_NAME,
             };
             const { data } = await firstValueFrom(
-                this.httpService.post(mailWorkflowUrls.deleteMailAddress, body)
+                this.httpService.post(mailWorkflowUrls.deleteMailAddress, body, getMailWorkflowRequestConfig())
             );
             console.log('deleted mail_address', data);
         } catch (e) {
