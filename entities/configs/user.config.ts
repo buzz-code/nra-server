@@ -2,10 +2,10 @@ import { CrudAuthWithPermissionsFilter } from "@shared/auth/crud-auth.filter";
 import { BaseEntityModuleOptions, Entity } from "@shared/base-entity/interface";
 import { User } from "src/db/entities/User.entity";
 import { BaseEntityService } from "@shared/base-entity/base-entity.service";
-import { CrudRequest } from "@dataui/crud";
-import { In } from "typeorm";
+import { CreateManyDto, CrudRequest } from "@dataui/crud";
+import { DeepPartial, In } from "typeorm";
 import { getAsArray, getAsBoolean } from "@shared/utils/queryParam.util";
-import { isAdmin } from "@shared/utils/permissionsUtil";
+import { hasPermission, isAdmin, permissionKeys } from "@shared/utils/permissionsUtil";
 import { ForbiddenException } from "@nestjs/common";
 
 function getConfig(): BaseEntityModuleOptions {
@@ -16,7 +16,45 @@ function getConfig(): BaseEntityModuleOptions {
     }
 }
 
+// Reads are already limited by CrudAuthWithPermissionsFilter, but the CRUD
+// write routes are not: any logged-in user could POST /user (even with
+// permissions.admin) or replace any row via PUT /user/:id.
+function assertCanWriteUsers(auth: any, dtos: any[] = []) {
+    if (isAdmin(auth)) return;
+    if (!hasPermission(auth, permissionKeys.showUsersData)) {
+        throw new ForbiddenException();
+    }
+    // Only admins manage permissions. The field is dropped, not rejected,
+    // because edit forms send the whole record back.
+    dtos.forEach(dto => { if (dto) delete dto.permissions; });
+}
+
 class UserService<T extends Entity | User> extends BaseEntityService<T> {
+    async createOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
+        assertCanWriteUsers(req.auth, [dto]);
+        return super.createOne(req, dto);
+    }
+
+    async createMany(req: CrudRequest<any>, dto: CreateManyDto<DeepPartial<T>>): Promise<T[]> {
+        assertCanWriteUsers(req.auth, dto?.bulk);
+        return super.createMany(req, dto);
+    }
+
+    async updateOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
+        assertCanWriteUsers(req.auth, [dto]);
+        return super.updateOne(req, dto);
+    }
+
+    async replaceOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
+        assertCanWriteUsers(req.auth, [dto]);
+        return super.replaceOne(req, dto);
+    }
+
+    async deleteOne(req: CrudRequest<any>): Promise<void | T> {
+        assertCanWriteUsers(req.auth);
+        return super.deleteOne(req);
+    }
+
     async doAction(req: CrudRequest<any, any>, body: any): Promise<any> {
         switch (req.parsed.extra.action) {
             case 'bulkUpdatePaid': {

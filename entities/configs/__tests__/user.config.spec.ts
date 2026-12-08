@@ -27,3 +27,52 @@ describe('userConfig bulkUpdatePaid', () => {
     expect(result).toBe('עודכנו 2 משתמשים');
   });
 });
+
+describe('userConfig write guards', () => {
+  const ServiceClass = userConfig.service as any;
+  const proto = Object.getPrototypeOf(ServiceClass.prototype);
+  const service = new ServiceClass({ metadata: { columns: [], relations: [], connection: { options: {} } } }, {});
+  const spies: jest.SpyInstance[] = [];
+
+  beforeEach(() => {
+    for (const m of ['createOne', 'createMany', 'updateOne', 'replaceOne', 'deleteOne']) {
+      spies.push(jest.spyOn(proto, m).mockResolvedValue('ok'));
+    }
+  });
+  afterEach(() => {
+    spies.splice(0).forEach(s => s.mockRestore());
+  });
+
+  const user = { id: 5, permissions: {} };
+  const manager = { id: 6, permissions: { showUsersData: true } };
+  const admin = { id: 1, permissions: { admin: true } };
+
+  it.each(['createOne', 'updateOne', 'replaceOne'])('%s rejects a regular user', async (m) => {
+    await expect(service[m]({ auth: user }, { email: 'x' })).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('createMany and deleteOne reject a regular user', async () => {
+    await expect(service.createMany({ auth: user }, { bulk: [{}] })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.deleteOne({ auth: user })).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('drops permissions sent by a non-admin', async () => {
+    const one: any = { name: 'n', permissions: { admin: true } };
+    const bulk: any = { bulk: [{ permissions: { showUsersData: true } }] };
+    const upd: any = { permissions: { admin: true } };
+    await service.createOne({ auth: manager }, one);
+    await service.createMany({ auth: manager }, bulk);
+    await service.updateOne({ auth: manager }, upd);
+    expect(one).toEqual({ name: 'n' });
+    expect(bulk.bulk[0]).not.toHaveProperty('permissions');
+    expect(upd).not.toHaveProperty('permissions');
+  });
+
+  it('lets showUsersData users and admins write', async () => {
+    await expect(service.updateOne({ auth: manager }, { name: 'n' })).resolves.toBe('ok');
+    const adminDto: any = { permissions: { admin: true } };
+    await expect(service.createOne({ auth: admin }, adminDto)).resolves.toBe('ok');
+    expect(adminDto.permissions).toEqual({ admin: true });
+    await expect(service.deleteOne({ auth: admin })).resolves.toBe('ok');
+  });
+});
