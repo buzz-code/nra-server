@@ -46,6 +46,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
         await validateNotTrialEnded(req.auth, this.dataSource);
         const userId = getUserIdFromUser(req.auth);
         this.insertUserDataBeforeCreate(dto, userId);
+        this.dropNestedCollections(dto, userId);
         await this.assertReferencesOwned([dto], userId);
         return super.createOne(req, dto);
     }
@@ -55,7 +56,10 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
         this.assertCanCreate(req);
         await validateNotTrialEnded(req.auth, this.dataSource);
         const userId = getUserIdFromUser(req.auth);
-        dto.bulk.forEach(item => this.insertUserDataBeforeCreate(item, userId));
+        dto.bulk.forEach(item => {
+            this.insertUserDataBeforeCreate(item, userId);
+            this.dropNestedCollections(item, userId);
+        });
         await this.assertReferencesOwned(dto.bulk, userId);
         return super.createMany(req, dto);
     }
@@ -66,6 +70,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     async updateOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
         const userId = getUserIdFromUser(req.auth);
         this.applyUserId(dto, userId);
+        this.dropNestedCollections(dto, userId);
         await this.assertReferencesOwned([dto], userId, req);
         return super.updateOne(req, dto);
     }
@@ -78,6 +83,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
         const current = await this.getOneOrFail(req);
         const userId = getUserIdFromUser(req.auth);
         this.applyUserId(dto, userId);
+        this.dropNestedCollections(dto, userId);
         await this.assertReferencesOwned([dto], userId, current);
         return super.replaceOne(req, dto);
     }
@@ -170,6 +176,20 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
             return;
         }
         (dto as IHasUserId).userId = userId;
+    }
+
+    // Child rows sent inside the dto (one-to-many / many-to-many, e.g. event.eventGifts)
+    // would be saved by cascade without the userId pinning or the reference check.
+    // Tenants edit children through their own resources, so ignore them here.
+    protected dropNestedCollections(dto: DeepPartial<T>, userId: number | undefined) {
+        if (userId === undefined) {
+            return;
+        }
+        for (const relation of this.repo.metadata.relations ?? []) {
+            if (relation.isOneToMany || relation.isManyToMany) {
+                delete (dto as any)[relation.propertyName];
+            }
+        }
     }
 
     // A reference column (e.g. studentReferenceId) sent by a tenant must point at a row

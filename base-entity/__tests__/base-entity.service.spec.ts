@@ -945,6 +945,21 @@ describe('BaseEntityService', () => {
       expect(count).not.toHaveBeenCalled();
     });
 
+    it('drops nested child collections from a tenant dto', async () => {
+      (repository.metadata as any).relations.push({ isOneToMany: true, propertyName: 'notes', joinColumns: [] });
+      const dto: any = { name: 'x', notes: [{ userId: 999, text: 'n' }] };
+      await service.createOne(mockReq, dto);
+      expect(dto).not.toHaveProperty('notes');
+    });
+
+    it('keeps nested child collections for an admin', async () => {
+      (repository.metadata as any).relations.push({ isOneToMany: true, propertyName: 'notes', joinColumns: [] });
+      const adminReq = { ...mockReq, auth: { id: 1, permissions: { admin: true } } } as any;
+      const dto: any = { name: 'x', notes: [{ text: 'n' }] };
+      await service.createOne(adminReq, dto);
+      expect(dto.notes).toHaveLength(1);
+    });
+
     it('rejects a replace that changes the reference to another tenant', async () => {
       jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 1, studentReferenceId: 5 } as any);
       count.mockResolvedValue(0);
