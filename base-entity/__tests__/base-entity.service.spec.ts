@@ -744,6 +744,16 @@ describe('BaseEntityService', () => {
               spy.mockRestore();
             });
 
+            it('should check references of the bulk update before updating', async () => {
+              (service as any).bulkEditFields = ['count'];
+              const spy = jest.spyOn(service as any, 'assertReferencesOwned').mockRejectedValue(new BadRequestException('Invalid reference: count'));
+
+              await expect(service.doAction(bulkEditReq, {})).rejects.toThrow('Invalid reference');
+              expect(spy).toHaveBeenCalledWith([{ count: 3 }], 123, undefined, (repository as any).metadata);
+              expect((repository as any).update).not.toHaveBeenCalled();
+              spy.mockRestore();
+            });
+
             it('should ignore fields that are not in bulkEditFields', async () => {
               (service as any).bulkEditFields = ['count'];
               const req = { ...bulkEditReq, parsed: { ...bulkEditReq.parsed, extra: { action: 'bulkEdit', ids: '1', name: 'x' } } } as unknown as CrudRequest;
@@ -921,6 +931,18 @@ describe('BaseEntityService', () => {
       jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 1, studentReferenceId: 5 } as any);
       count.mockResolvedValue(0);
       await expect(service.updateOne(mockReq, { studentReferenceId: 7 } as any)).rejects.toThrow(BadRequestException);
+    });
+
+    it('checks a reference sent as a relation object', async () => {
+      count.mockResolvedValue(0);
+      await expect(service.createOne(mockReq, { name: 'x', student: { id: 9 } } as any)).rejects.toThrow('Invalid reference: student');
+    });
+
+    it('allows an update that sends the unchanged relation object', async () => {
+      jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 1, studentReferenceId: 5 } as any);
+      count.mockResolvedValue(0);
+      await expect(service.updateOne(mockReq, { studentReferenceId: 5, student: { id: 5, name: 'a' } } as any)).resolves.toBeDefined();
+      expect(count).not.toHaveBeenCalled();
     });
 
     it('rejects a replace that changes the reference to another tenant', async () => {
