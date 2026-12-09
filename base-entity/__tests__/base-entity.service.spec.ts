@@ -850,4 +850,83 @@ describe('BaseEntityService', () => {
       });
     });
   });
+
+  describe('tenant reference check', () => {
+    class Student { }
+    let count: jest.Mock;
+
+    beforeEach(() => {
+      entityColumns = ['id', 'userId', 'name', 'studentReferenceId'];
+      Object.defineProperty(service, 'entityColumns', { get: () => entityColumns, configurable: true });
+      const joinColumn = { databaseName: 'studentReferenceId', referencedColumn: { propertyName: 'id' } };
+      (repository.metadata as any).columns = [
+        { propertyName: 'id', databaseName: 'id' },
+        { propertyName: 'userId', databaseName: 'user_id' },
+        { propertyName: 'studentReferenceId', databaseName: 'studentReferenceId' },
+        { propertyName: 'student', databaseName: 'studentReferenceId', relationMetadata: {} },
+      ];
+      (repository.metadata as any).relations = [{
+        isManyToOne: true,
+        propertyName: 'student',
+        joinColumns: [joinColumn],
+        inverseEntityMetadata: { target: Student, findColumnWithPropertyName: (name: string) => name === 'userId' ? {} : undefined },
+      }];
+      count = jest.fn().mockResolvedValue(1);
+      (dataSource as any).getRepository = jest.fn().mockReturnValue({ count });
+      jest.spyOn(TypeOrmCrudService.prototype, 'updateOne').mockResolvedValue({ id: 1 } as any);
+      jest.spyOn(TypeOrmCrudService.prototype, 'replaceOne').mockResolvedValue({ id: 1 } as any);
+    });
+
+    afterEach(() => {
+      delete (repository.metadata as any).relations;
+    });
+
+    it('accepts a reference owned by the caller', async () => {
+      await service.createOne(mockReq, { name: 'x', studentReferenceId: 5 } as any);
+      expect(dataSource.getRepository).toHaveBeenCalledWith(Student);
+      expect(count.mock.calls[0][0].where.userId).toBe(123);
+    });
+
+    it('rejects a reference owned by another tenant on create', async () => {
+      count.mockResolvedValue(0);
+      await expect(service.createOne(mockReq, { name: 'x', studentReferenceId: 5 } as any)).rejects.toThrow(BadRequestException);
+    });
+
+    it('rejects when any bulk item points at another tenant', async () => {
+      count.mockResolvedValue(1);
+      const bulk = { bulk: [{ name: 'a', studentReferenceId: 5 }, { name: 'b', studentReferenceId: 6 }] };
+      await expect(service.createMany(mockReq, bulk as any)).rejects.toThrow(BadRequestException);
+    });
+
+    it('skips the check for an admin', async () => {
+      const adminReq = { ...mockReq, auth: { id: 1, permissions: { admin: true } } } as any;
+      count.mockResolvedValue(0);
+      await expect(service.createOne(adminReq, { name: 'x', studentReferenceId: 5 } as any)).resolves.toBeDefined();
+      expect(count).not.toHaveBeenCalled();
+    });
+
+    it('does not query when no reference is sent', async () => {
+      await service.createOne(mockReq, { name: 'x' } as any);
+      expect(count).not.toHaveBeenCalled();
+    });
+
+    it('allows an update that keeps the stored reference', async () => {
+      jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 1, studentReferenceId: 5 } as any);
+      count.mockResolvedValue(0);
+      await expect(service.updateOne(mockReq, { name: 'y', studentReferenceId: '5' } as any)).resolves.toBeDefined();
+      expect(count).not.toHaveBeenCalled();
+    });
+
+    it('rejects an update that changes the reference to another tenant', async () => {
+      jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 1, studentReferenceId: 5 } as any);
+      count.mockResolvedValue(0);
+      await expect(service.updateOne(mockReq, { studentReferenceId: 7 } as any)).rejects.toThrow(BadRequestException);
+    });
+
+    it('rejects a replace that changes the reference to another tenant', async () => {
+      jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 1, studentReferenceId: 5 } as any);
+      count.mockResolvedValue(0);
+      await expect(service.replaceOne(mockReq, { studentReferenceId: 7 } as any)).rejects.toThrow(BadRequestException);
+    });
+  });
 });

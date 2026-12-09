@@ -44,7 +44,9 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     async createOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
         this.assertCanCreate(req);
         await validateNotTrialEnded(req.auth, this.dataSource);
-        this.insertUserDataBeforeCreate(dto, getUserIdFromUser(req.auth));
+        const userId = getUserIdFromUser(req.auth);
+        this.insertUserDataBeforeCreate(dto, userId);
+        await this.assertReferencesOwned([dto], userId);
         return super.createOne(req, dto);
     }
 
@@ -54,6 +56,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
         await validateNotTrialEnded(req.auth, this.dataSource);
         const userId = getUserIdFromUser(req.auth);
         dto.bulk.forEach(item => this.insertUserDataBeforeCreate(item, userId));
+        await this.assertReferencesOwned(dto.bulk, userId);
         return super.createMany(req, dto);
     }
 
@@ -61,7 +64,9 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     // the userId in the payload needs pinning.
     @Override()
     async updateOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
-        this.applyUserId(dto, getUserIdFromUser(req.auth));
+        const userId = getUserIdFromUser(req.auth);
+        this.applyUserId(dto, userId);
+        await this.assertReferencesOwned([dto], userId, req);
         return super.updateOne(req, dto);
     }
 
@@ -70,8 +75,10 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     // Require the row to exist and be visible first.
     @Override()
     async replaceOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
-        await this.getOneOrFail(req);
-        this.applyUserId(dto, getUserIdFromUser(req.auth));
+        const current = await this.getOneOrFail(req);
+        const userId = getUserIdFromUser(req.auth);
+        this.applyUserId(dto, userId);
+        await this.assertReferencesOwned([dto], userId, current);
         return super.replaceOne(req, dto);
     }
 
@@ -163,6 +170,65 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
             return;
         }
         (dto as IHasUserId).userId = userId;
+    }
+
+    // A reference column (e.g. studentReferenceId) sent by a tenant must point at a row
+    // of the same tenant, otherwise reads that join the relation would show another
+    // tenant's data. Only values that change are checked, so existing rows stay editable.
+    // `current` is the stored row, or the update request to load it from.
+    protected async assertReferencesOwned(dtos: DeepPartial<T>[], userId: number | undefined, current?: T | CrudRequest<any>) {
+        if (userId === undefined) {
+            return;
+        }
+        const references = this.getTenantReferences();
+        const idsByRef = new Map<(typeof references)[number], Set<string>>();
+        for (const dto of dtos) {
+            for (const ref of references) {
+                const value = (dto as any)?.[ref.property];
+                const id = value && typeof value === 'object' ? value.id : value;
+                if (id !== undefined && id !== null && id !== '') {
+                    idsByRef.set(ref, (idsByRef.get(ref) ?? new Set()).add(String(id)));
+                }
+            }
+        }
+        if (!idsByRef.size) {
+            return;
+        }
+        if (current) {
+            const row = 'parsed' in (current as any) ? await this.getOneOrFail(current as CrudRequest<any>) : current;
+            for (const [ref, ids] of idsByRef) {
+                const stored = (row as any)?.[ref.property];
+                const storedId = stored && typeof stored === 'object' ? stored.id : stored;
+                ids.delete(String(storedId));
+                if (!ids.size) {
+                    idsByRef.delete(ref);
+                }
+            }
+        }
+        for (const [ref, ids] of idsByRef) {
+            const owned = await this.dataSource.getRepository(ref.target).count({
+                where: { id: In([...ids]), userId } as any,
+            });
+            if (owned !== ids.size) {
+                throw new BadRequestException(`Invalid reference: ${ref.property}`);
+            }
+        }
+    }
+
+    // Single-column many-to-one / one-to-one references to an entity that has a userId.
+    private getTenantReferences(): { property: string; target: any; isPrimary?: boolean }[] {
+        const metadata = this.repo.metadata;
+        return (metadata.relations ?? [])
+            .filter(relation => (relation.isManyToOne || relation.isOneToOneOwner) && relation.joinColumns.length === 1)
+            .filter(relation => relation.joinColumns[0].referencedColumn?.propertyName === 'id')
+            .filter(relation => relation.inverseEntityMetadata.findColumnWithPropertyName('userId'))
+            .map(relation => {
+                const joinColumn = relation.joinColumns[0];
+                const column = metadata.columns.find(c => c.databaseName === joinColumn.databaseName && c.propertyName !== relation.propertyName);
+                return { property: column?.propertyName ?? relation.propertyName, target: relation.inverseEntityMetadata.target, isPrimary: column?.isPrimary };
+            })
+            // A relation joined on the row's own id is not a client-chosen reference.
+            .filter(ref => !ref.isPrimary);
     }
 
     // The auth filter only limits reads, and a create has no lookup to filter.
