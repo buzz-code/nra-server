@@ -44,7 +44,10 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     async createOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
         this.assertCanCreate(req);
         await validateNotTrialEnded(req.auth, this.dataSource);
-        this.insertUserDataBeforeCreate(dto, getUserIdFromUser(req.auth));
+        const userId = getUserIdFromUser(req.auth);
+        this.insertUserDataBeforeCreate(dto, userId);
+        this.dropNestedCollections(dto, userId);
+        await this.assertReferencesOwned([dto], userId);
         return super.createOne(req, dto);
     }
 
@@ -53,7 +56,11 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
         this.assertCanCreate(req);
         await validateNotTrialEnded(req.auth, this.dataSource);
         const userId = getUserIdFromUser(req.auth);
-        dto.bulk.forEach(item => this.insertUserDataBeforeCreate(item, userId));
+        dto.bulk.forEach(item => {
+            this.insertUserDataBeforeCreate(item, userId);
+            this.dropNestedCollections(item, userId);
+        });
+        await this.assertReferencesOwned(dto.bulk, userId);
         return super.createMany(req, dto);
     }
 
@@ -61,7 +68,10 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     // the userId in the payload needs pinning.
     @Override()
     async updateOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
-        this.applyUserId(dto, getUserIdFromUser(req.auth));
+        const userId = getUserIdFromUser(req.auth);
+        this.applyUserId(dto, userId);
+        this.dropNestedCollections(dto, userId);
+        await this.assertReferencesOwned([dto], userId, req);
         return super.updateOne(req, dto);
     }
 
@@ -70,8 +80,11 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     // Require the row to exist and be visible first.
     @Override()
     async replaceOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
-        await this.getOneOrFail(req);
-        this.applyUserId(dto, getUserIdFromUser(req.auth));
+        const current = await this.getOneOrFail(req);
+        const userId = getUserIdFromUser(req.auth);
+        this.applyUserId(dto, userId);
+        this.dropNestedCollections(dto, userId);
+        await this.assertReferencesOwned([dto], userId, current);
         return super.replaceOne(req, dto);
     }
 
@@ -165,6 +178,82 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
         (dto as IHasUserId).userId = userId;
     }
 
+    // Child rows sent inside the dto (one-to-many / many-to-many, e.g. event.eventGifts)
+    // would be saved by cascade without the userId pinning or the reference check.
+    // Tenants edit children through their own resources, so ignore them here.
+    protected dropNestedCollections(dto: DeepPartial<T>, userId: number | undefined) {
+        if (userId === undefined) {
+            return;
+        }
+        for (const relation of this.repo.metadata.relations ?? []) {
+            if (relation.isOneToMany || relation.isManyToMany) {
+                delete (dto as any)[relation.propertyName];
+            }
+        }
+    }
+
+    // A reference column (e.g. studentReferenceId) sent by a tenant must point at a row
+    // of the same tenant, otherwise reads that join the relation would show another
+    // tenant's data. Only values that change are checked, so existing rows stay editable.
+    // `current` is the stored row, or the update request to load it from.
+    protected async assertReferencesOwned(dtos: DeepPartial<T>[], userId: number | undefined, current?: T | CrudRequest<any>, metadata = this.repo.metadata) {
+        if (userId === undefined) {
+            return;
+        }
+        const references = this.getTenantReferences(metadata);
+        const idsByRef = new Map<(typeof references)[number], Set<string>>();
+        for (const dto of dtos) {
+            for (const ref of references) {
+                const value = (dto as any)?.[ref.property];
+                const id = value && typeof value === 'object' ? value.id : value;
+                if (id !== undefined && id !== null && id !== '') {
+                    idsByRef.set(ref, (idsByRef.get(ref) ?? new Set()).add(String(id)));
+                }
+            }
+        }
+        if (!idsByRef.size) {
+            return;
+        }
+        if (current) {
+            const row = 'parsed' in (current as any) ? await this.getOneOrFail(current as CrudRequest<any>) : current;
+            for (const [ref, ids] of idsByRef) {
+                const stored = (row as any)?.[ref.storedProperty];
+                const storedId = stored && typeof stored === 'object' ? stored.id : stored;
+                ids.delete(String(storedId));
+                if (!ids.size) {
+                    idsByRef.delete(ref);
+                }
+            }
+        }
+        for (const [ref, ids] of idsByRef) {
+            const owned = await this.dataSource.getRepository(ref.target).count({
+                where: { id: In([...ids]), userId } as any,
+            });
+            if (owned !== ids.size) {
+                throw new BadRequestException(`Invalid reference: ${ref.property}`);
+            }
+        }
+    }
+
+    // Single-column many-to-one / one-to-one references to an entity that has a userId,
+    // both as the id column (studentReferenceId) and as the relation object (student: { id }).
+    private getTenantReferences(metadata: Repository<any>['metadata']): { property: string; storedProperty: string; target: any }[] {
+        return (metadata.relations ?? [])
+            .filter(relation => (relation.isManyToOne || relation.isOneToOneOwner) && relation.joinColumns.length === 1)
+            .filter(relation => relation.joinColumns[0].referencedColumn?.propertyName === 'id')
+            .filter(relation => relation.inverseEntityMetadata.findColumnWithPropertyName('userId'))
+            .map(relation => {
+                const joinColumn = relation.joinColumns[0];
+                const column = metadata.columns.find(c => c.databaseName === joinColumn.databaseName && c.propertyName !== relation.propertyName);
+                return { column, relation };
+            })
+            // A relation joined on the row's own id is not a client-chosen reference.
+            .filter(({ column }) => !column?.isPrimary)
+            .flatMap(({ column, relation }) => [column?.propertyName, relation.propertyName]
+                .filter(Boolean)
+                .map(property => ({ property, storedProperty: column?.propertyName ?? property, target: relation.inverseEntityMetadata.target })));
+    }
+
     // The auth filter only limits reads, and a create has no lookup to filter.
     // A caller whose filter is NO_DATA_FILTER (no permission for this resource)
     // must not be able to create rows in it. Update/replace/delete are covered
@@ -251,6 +340,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
             return 'לא נבחרו שדות לעדכון';
         }
         await validateBulkEditUpdate(repo.metadata.target, update);
+        await this.assertReferencesOwned([update as DeepPartial<T>], getUserIdFromUser(req.auth), undefined, repo.metadata);
         const result = await repo.update({ id: In(selectedIds) }, update);
         return `עודכנו ${result.affected} רשומות`;
     }

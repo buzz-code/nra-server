@@ -744,6 +744,16 @@ describe('BaseEntityService', () => {
               spy.mockRestore();
             });
 
+            it('should check references of the bulk update before updating', async () => {
+              (service as any).bulkEditFields = ['count'];
+              const spy = jest.spyOn(service as any, 'assertReferencesOwned').mockRejectedValue(new BadRequestException('Invalid reference: count'));
+
+              await expect(service.doAction(bulkEditReq, {})).rejects.toThrow('Invalid reference');
+              expect(spy).toHaveBeenCalledWith([{ count: 3 }], 123, undefined, (repository as any).metadata);
+              expect((repository as any).update).not.toHaveBeenCalled();
+              spy.mockRestore();
+            });
+
             it('should ignore fields that are not in bulkEditFields', async () => {
               (service as any).bulkEditFields = ['count'];
               const req = { ...bulkEditReq, parsed: { ...bulkEditReq.parsed, extra: { action: 'bulkEdit', ids: '1', name: 'x' } } } as unknown as CrudRequest;
@@ -848,6 +858,112 @@ describe('BaseEntityService', () => {
           });
         });
       });
+    });
+  });
+
+  describe('tenant reference check', () => {
+    class Student { }
+    let count: jest.Mock;
+
+    beforeEach(() => {
+      entityColumns = ['id', 'userId', 'name', 'studentReferenceId'];
+      Object.defineProperty(service, 'entityColumns', { get: () => entityColumns, configurable: true });
+      const joinColumn = { databaseName: 'studentReferenceId', referencedColumn: { propertyName: 'id' } };
+      (repository.metadata as any).columns = [
+        { propertyName: 'id', databaseName: 'id' },
+        { propertyName: 'userId', databaseName: 'user_id' },
+        { propertyName: 'studentReferenceId', databaseName: 'studentReferenceId' },
+        { propertyName: 'student', databaseName: 'studentReferenceId', relationMetadata: {} },
+      ];
+      (repository.metadata as any).relations = [{
+        isManyToOne: true,
+        propertyName: 'student',
+        joinColumns: [joinColumn],
+        inverseEntityMetadata: { target: Student, findColumnWithPropertyName: (name: string) => name === 'userId' ? {} : undefined },
+      }];
+      count = jest.fn().mockResolvedValue(1);
+      (dataSource as any).getRepository = jest.fn().mockReturnValue({ count });
+      jest.spyOn(TypeOrmCrudService.prototype, 'updateOne').mockResolvedValue({ id: 1 } as any);
+      jest.spyOn(TypeOrmCrudService.prototype, 'replaceOne').mockResolvedValue({ id: 1 } as any);
+    });
+
+    afterEach(() => {
+      delete (repository.metadata as any).relations;
+    });
+
+    it('accepts a reference owned by the caller', async () => {
+      await service.createOne(mockReq, { name: 'x', studentReferenceId: 5 } as any);
+      expect(dataSource.getRepository).toHaveBeenCalledWith(Student);
+      expect(count.mock.calls[0][0].where.userId).toBe(123);
+    });
+
+    it('rejects a reference owned by another tenant on create', async () => {
+      count.mockResolvedValue(0);
+      await expect(service.createOne(mockReq, { name: 'x', studentReferenceId: 5 } as any)).rejects.toThrow(BadRequestException);
+    });
+
+    it('rejects when any bulk item points at another tenant', async () => {
+      count.mockResolvedValue(1);
+      const bulk = { bulk: [{ name: 'a', studentReferenceId: 5 }, { name: 'b', studentReferenceId: 6 }] };
+      await expect(service.createMany(mockReq, bulk as any)).rejects.toThrow(BadRequestException);
+    });
+
+    it('skips the check for an admin', async () => {
+      const adminReq = { ...mockReq, auth: { id: 1, permissions: { admin: true } } } as any;
+      count.mockResolvedValue(0);
+      await expect(service.createOne(adminReq, { name: 'x', studentReferenceId: 5 } as any)).resolves.toBeDefined();
+      expect(count).not.toHaveBeenCalled();
+    });
+
+    it('does not query when no reference is sent', async () => {
+      await service.createOne(mockReq, { name: 'x' } as any);
+      expect(count).not.toHaveBeenCalled();
+    });
+
+    it('allows an update that keeps the stored reference', async () => {
+      jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 1, studentReferenceId: 5 } as any);
+      count.mockResolvedValue(0);
+      await expect(service.updateOne(mockReq, { name: 'y', studentReferenceId: '5' } as any)).resolves.toBeDefined();
+      expect(count).not.toHaveBeenCalled();
+    });
+
+    it('rejects an update that changes the reference to another tenant', async () => {
+      jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 1, studentReferenceId: 5 } as any);
+      count.mockResolvedValue(0);
+      await expect(service.updateOne(mockReq, { studentReferenceId: 7 } as any)).rejects.toThrow(BadRequestException);
+    });
+
+    it('checks a reference sent as a relation object', async () => {
+      count.mockResolvedValue(0);
+      await expect(service.createOne(mockReq, { name: 'x', student: { id: 9 } } as any)).rejects.toThrow('Invalid reference: student');
+    });
+
+    it('allows an update that sends the unchanged relation object', async () => {
+      jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 1, studentReferenceId: 5 } as any);
+      count.mockResolvedValue(0);
+      await expect(service.updateOne(mockReq, { studentReferenceId: 5, student: { id: 5, name: 'a' } } as any)).resolves.toBeDefined();
+      expect(count).not.toHaveBeenCalled();
+    });
+
+    it('drops nested child collections from a tenant dto', async () => {
+      (repository.metadata as any).relations.push({ isOneToMany: true, propertyName: 'notes', joinColumns: [] });
+      const dto: any = { name: 'x', notes: [{ userId: 999, text: 'n' }] };
+      await service.createOne(mockReq, dto);
+      expect(dto).not.toHaveProperty('notes');
+    });
+
+    it('keeps nested child collections for an admin', async () => {
+      (repository.metadata as any).relations.push({ isOneToMany: true, propertyName: 'notes', joinColumns: [] });
+      const adminReq = { ...mockReq, auth: { id: 1, permissions: { admin: true } } } as any;
+      const dto: any = { name: 'x', notes: [{ text: 'n' }] };
+      await service.createOne(adminReq, dto);
+      expect(dto.notes).toHaveLength(1);
+    });
+
+    it('rejects a replace that changes the reference to another tenant', async () => {
+      jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 1, studentReferenceId: 5 } as any);
+      count.mockResolvedValue(0);
+      await expect(service.replaceOne(mockReq, { studentReferenceId: 7 } as any)).rejects.toThrow(BadRequestException);
     });
   });
 });
