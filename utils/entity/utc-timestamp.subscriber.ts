@@ -1,4 +1,4 @@
-import { EventSubscriber, EntitySubscriberInterface, InsertEvent, UpdateEvent } from 'typeorm';
+import { EventSubscriber, EntitySubscriberInterface, InsertEvent, ObjectLiteral, UpdateEvent } from 'typeorm';
 
 /**
  * @CreateDateColumn/@UpdateDateColumn (CreatedAtColumn/UpdatedAtColumn in
@@ -42,7 +42,7 @@ export class UtcTimestampSubscriber implements EntitySubscriberInterface {
     this.stamp(event.entity, event.metadata, false);
   }
 
-  private stamp(entity: any, metadata: InsertEvent<any>['metadata'], isInsert: boolean) {
+  private stamp(entity: ObjectLiteral, metadata: InsertEvent<any>['metadata'], isInsert: boolean) {
     if (!entity) return;
     const now = new Date();
     if (isInsert && metadata.createDateColumn) {

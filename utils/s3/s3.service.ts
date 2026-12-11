@@ -4,11 +4,13 @@ import { Readable } from "stream";
 
 export const S3_CLIENT = Symbol("S3_CLIENT");
 
+type S3Error = { name?: string; message?: string; stack?: string; $metadata?: { httpStatusCode?: number } };
+
 /**
  * A missing object is an expected outcome for callers that probe for optional files
  * (e.g. "is there a stored take yet?"), not a server failure.
  */
-function isMissingKey(error: any): boolean {
+function isMissingKey(error: S3Error): boolean {
     return (
         error?.name === "NoSuchKey" ||
         error?.name === "NotFound" ||
@@ -108,7 +110,7 @@ export class S3Service {
         }
     }
 
-    private logFetchFailure(what: string, bucket: string, key: string, error: any): void {
+    private logFetchFailure(what: string, bucket: string, key: string, error: S3Error): void {
         if (isMissingKey(error)) {
             this.logger.warn(`File not found ${bucket}/${key}`);
             return;
