@@ -39,15 +39,15 @@ type TextParams = Record<string, string | number>;
 type MessageObj = { type: 'text' | 'file'; data: string };
 export type ContentData = { value?: string | null; filepath?: string | null };
 
-// The `:secret` path segment is only present on the /yemot/handle-call/:secret
-// mount (see setupYemotRouter) - yemot-router2 keeps call.req pointed at the
-// current request, so this is available with no extra bookkeeping.
 function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(String(a));
   const right = Buffer.from(String(b));
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+// The `:secret` path segment is only present on the /yemot/handle-call/:secret
+// mount (see setupYemotRouter) - yemot-router2 keeps call.req pointed at the
+// current request, so this is available with no extra bookkeeping.
 function getWebhookSecret(call: Call): string | undefined {
   return (call.req?.params as Record<string, string>)?.secret;
 }

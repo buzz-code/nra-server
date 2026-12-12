@@ -1,7 +1,7 @@
 import { CreateManyDto, CrudRequest, CrudRequestOptions, GetManyDefaultResponse, JoinOptions, Override, QueryOptions } from "@dataui/crud";
 import { ParsedRequestParams } from "@dataui/crud-request";
 import { TypeOrmCrudService } from "@dataui/crud-typeorm";
-import { DataSource, DeepPartial, EntityManager, In, ObjectLiteral, Repository, SelectQueryBuilder } from "typeorm";
+import { DataSource, DeepPartial, EntityManager, EntityTarget, In, ObjectLiteral, Repository, SelectQueryBuilder } from "typeorm";
 import { snakeCase } from "change-case";
 import { IHeader } from "@shared/utils/exporter/types";
 import { Entity, ExportDefinition, ImportDefinition, IHasUserId, InjectEntityBulkEditFields, InjectEntityExporter, InjectEntityRepository } from "./interface";
@@ -215,7 +215,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
             return;
         }
         if (current) {
-            const row = 'parsed' in (current as any) ? await this.getOneOrFail(current as CrudRequest<any>) : current;
+            const row = 'parsed' in current ? await this.getOneOrFail(current as CrudRequest<any>) : current;
             for (const [ref, ids] of idsByRef) {
                 const stored = (row as any)?.[ref.storedProperty];
                 const storedId = stored && typeof stored === 'object' ? stored.id : stored;
@@ -237,7 +237,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
 
     // Single-column many-to-one / one-to-one references to an entity that has a userId,
     // both as the id column (studentReferenceId) and as the relation object (student: { id }).
-    private getTenantReferences(metadata: Repository<any>['metadata']): { property: string; storedProperty: string; target: any }[] {
+    private getTenantReferences(metadata: Repository<any>['metadata']): { property: string; storedProperty: string; target: EntityTarget<ObjectLiteral> }[] {
         return (metadata.relations ?? [])
             .filter(relation => (relation.isManyToOne || relation.isOneToOneOwner) && relation.joinColumns.length === 1)
             .filter(relation => relation.joinColumns[0].referencedColumn?.propertyName === 'id')
