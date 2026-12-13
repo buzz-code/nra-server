@@ -920,6 +920,14 @@ describe('BaseEntityService', () => {
       expect(count).not.toHaveBeenCalled();
     });
 
+    it('saves a 0 reference as empty instead of checking it', async () => {
+      count.mockResolvedValue(0);
+      const bulk = { bulk: [{ name: 'a', studentReferenceId: 0 }, { name: 'b', studentReferenceId: '0' }] };
+      await expect(service.createMany(mockReq, bulk as any)).resolves.toBeDefined();
+      expect(count).not.toHaveBeenCalled();
+      expect(bulk.bulk.map(item => item.studentReferenceId)).toEqual([null, null]);
+    });
+
     it('allows an update that keeps the stored reference', async () => {
       jest.spyOn(service as any, 'getOneOrFail').mockResolvedValue({ id: 1, studentReferenceId: 5 } as any);
       count.mockResolvedValue(0);
