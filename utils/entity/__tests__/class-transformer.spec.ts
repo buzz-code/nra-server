@@ -27,6 +27,9 @@ describe('class-transformer', () => {
         const test2 = { key: 'a' };
         const result2 = plainToClass(Test, test2);
         expect(result2.key).toBe('a');
+
+        expect(plainToClass(Test, { key: null }).key).toBeNull();
+        expect(plainToClass(Test, {}).key).toBeUndefined();
     });
 
     it('date type', () => {

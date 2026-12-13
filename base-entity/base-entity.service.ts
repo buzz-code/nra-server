@@ -197,10 +197,18 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     // tenant's data. Only values that change are checked, so existing rows stay editable.
     // `current` is the stored row, or the update request to load it from.
     protected async assertReferencesOwned(dtos: DeepPartial<T>[], userId: number | undefined, current?: T | CrudRequest<any>, metadata = this.repo.metadata) {
+        const references = this.getTenantReferences(metadata);
+        // A reference of 0 means "none" (e.g. an absence with no lesson): store it empty, not as 0.
+        for (const dto of dtos) {
+            for (const ref of references) {
+                if (dto && String((dto as any)[ref.property]) === '0') {
+                    (dto as any)[ref.property] = null;
+                }
+            }
+        }
         if (userId === undefined) {
             return;
         }
-        const references = this.getTenantReferences(metadata);
         const idsByRef = new Map<(typeof references)[number], Set<string>>();
         for (const dto of dtos) {
             for (const ref of references) {
