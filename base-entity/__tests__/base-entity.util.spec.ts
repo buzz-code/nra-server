@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
-import { validateBulk, validateUserHasPaid, validateNotTrialEnded, getUserAdditionalData, getUserMailAddressFrom } from '../base-entity.util';
+import { validateBulk, validateUserHasPaid, validateNotTrialEnded, validateAccessNotEnded, getUserAdditionalData, getUserMailAddressFrom } from '../base-entity.util';
 import { User } from '@shared/entities/User.entity';
 import { IsString, IsNumber, IsNotEmpty } from 'class-validator';
 import { CrudValidationGroups } from '@dataui/crud';
@@ -85,74 +85,44 @@ describe('base-entity.util', () => {
     });
   });
 
-  describe('validateUserHasPaid', () => {
-    it('should allow paid user', async () => {
-      mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true });
+  describe('access end date (additionalData.trialEndDate)', () => {
+    const daysFromNow = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    const validators = { validateAccessNotEnded, validateUserHasPaid, validateNotTrialEnded };
 
-      await expect(validateUserHasPaid({ id: 1 }, mockDataSource as DataSource))
-        .resolves.not.toThrow();
-    });
+    for (const [name, validate] of Object.entries(validators)) {
+      describe(name, () => {
+        it('blocks a paid user after the last day', async () => {
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: { trialEndDate: daysFromNow(-2) } });
+          await expect(validate({ id: 1 }, mockDataSource as DataSource)).rejects.toThrow(BadRequestException);
+        });
 
-    it('should throw error for unpaid user', async () => {
-      mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: false });
+        it('allows an active user on the last day itself', async () => {
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: { trialEndDate: daysFromNow(-0.5) } });
+          await expect(validate({ id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
+        });
 
-      await expect(validateUserHasPaid({ id: 1 }, mockDataSource as DataSource))
-        .rejects.toThrow(BadRequestException);
-    });
+        it('allows an active user with no date', async () => {
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: null });
+          await expect(validate({ id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
+        });
 
-    it('should return early if no userId', async () => {
-      await expect(validateUserHasPaid({}, mockDataSource as DataSource))
-        .resolves.not.toThrow();
-      expect(mockUserRepository.findOne).not.toHaveBeenCalled();
-    });
-  });
+        it('blocks a not-active user even with a future date', async () => {
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: false, additionalData: { trialEndDate: daysFromNow(30) } });
+          await expect(validate({ id: 1 }, mockDataSource as DataSource)).rejects.toThrow(BadRequestException);
+        });
 
-  describe('validateNotTrialEnded', () => {
-    it('should allow paid user', async () => {
-      mockUserRepository.findOne = jest.fn().mockResolvedValue({ 
-        isPaid: true,
-        additionalData: {}
+        it('never blocks an admin', async () => {
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ additionalData: { trialEndDate: daysFromNow(-2) } });
+          await expect(validate({ id: 1, permissions: { admin: true } }, mockDataSource as DataSource)).resolves.not.toThrow();
+        });
+
+        it('returns early if no userId', async () => {
+          mockUserRepository.findOne = jest.fn();
+          await expect(validate({}, mockDataSource as DataSource)).resolves.not.toThrow();
+          expect(mockUserRepository.findOne).not.toHaveBeenCalled();
+        });
       });
-
-      await expect(validateNotTrialEnded({ id: 1 }, mockDataSource as DataSource))
-        .resolves.not.toThrow();
-    });
-
-    it('should allow unpaid user in trial period', async () => {
-      const futureDate = new Date();
-      futureDate.setDate(futureDate.getDate() + 1);
-      
-      mockUserRepository.findOne = jest.fn().mockResolvedValue({ 
-        isPaid: false,
-        additionalData: {
-          trialEndDate: futureDate.toISOString()
-        }
-      });
-
-      await expect(validateNotTrialEnded({ id: 1 }, mockDataSource as DataSource))
-        .resolves.not.toThrow();
-    });
-
-    it('should throw error for unpaid user with expired trial', async () => {
-      const pastDate = new Date();
-      pastDate.setDate(pastDate.getDate() - 1);
-      
-      mockUserRepository.findOne = jest.fn().mockResolvedValue({ 
-        isPaid: false,
-        additionalData: {
-          trialEndDate: pastDate.toISOString()
-        }
-      });
-
-      await expect(validateNotTrialEnded({ id: 1 }, mockDataSource as DataSource))
-        .rejects.toThrow(BadRequestException);
-    });
-
-    it('should return early if no userId', async () => {
-      await expect(validateNotTrialEnded({}, mockDataSource as DataSource))
-        .resolves.not.toThrow();
-      expect(mockUserRepository.findOne).not.toHaveBeenCalled();
-    });
+    }
   });
 
   describe('getUserAdditionalData', () => {

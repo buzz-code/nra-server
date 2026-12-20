@@ -49,28 +49,35 @@ export async function validateBulk<T extends Entity>(bulk: any[], model: any) {
     }
 }
 
-export async function validateUserHasPaid(auth: any, dataSource: DataSource, message = 'פעולה זו דורשת תשלום') {
-    const userId = getUserIdFromUser(auth);
-    if (!userId) return;
+export const ACCESS_ENDED_MESSAGE = 'הגישה למערכת הסתיימה. לחידוש הגישה יש להסדיר את התשלום';
 
-    const userInfo = await dataSource.getRepository(User)
-        .findOne({ where: { id: userId }, select: { isPaid: true } });
-    if (!userInfo.isPaid) {
-        throw new BadRequestException(message);
-    }
+// A user that is not active (isPaid = false) is always blocked. An active user is blocked from
+// the day after additionalData.trialEndDate (last day of access, inclusive). No date = no limit.
+export function isAccessEnded(user: { isPaid?: boolean, additionalData?: any }): boolean {
+    if (!user?.isPaid) return true;
+    if (!user.additionalData?.trialEndDate) return false;
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    return Date.now() >= new Date(user.additionalData.trialEndDate).getTime() + DAY_MS;
 }
 
-export async function validateNotTrialEnded(auth: any, dataSource: DataSource, message = 'פעולה זו דורשת תשלום') {
+export async function validateAccessNotEnded(auth: any, dataSource: DataSource) {
     const userId = getUserIdFromUser(auth);
-    if (!userId) return;
+    if (!userId || isAdmin(auth)) return;
 
     const userInfo = await dataSource.getRepository(User)
         .findOne({ where: { id: userId }, select: { isPaid: true, additionalData: true } });
-    if (!userInfo.isPaid) {
-        if (userInfo.additionalData?.trialEndDate && new Date(userInfo.additionalData.trialEndDate) < new Date()) {
-            throw new BadRequestException(message);
-        }
+    if (isAccessEnded(userInfo)) {
+        throw new BadRequestException(ACCESS_ENDED_MESSAGE);
     }
+}
+
+// Kept for existing callers: same check as validateAccessNotEnded.
+export async function validateUserHasPaid(auth: any, dataSource: DataSource, _message?: string) {
+    await validateAccessNotEnded(auth, dataSource);
+}
+
+export async function validateNotTrialEnded(auth: any, dataSource: DataSource, _message?: string) {
+    await validateAccessNotEnded(auth, dataSource);
 }
 
 export async function getUserAdditionalData(userId: number, dataSource: DataSource): Promise<Record<string, any>> {

@@ -159,7 +159,7 @@ describe('AuthService', () => {
 
             const result = await service.registerUser(username, pass, userToCreate.userInfo);
 
-            expect(createMock).toHaveBeenCalledWith(userToCreate);
+            expect(createMock).toHaveBeenCalledWith({ ...userToCreate, isPaid: true, additionalData: { trialEndDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } });
             expect(saveMock).toHaveBeenCalledWith(userToCreate);
             expect(userInitService.initializeUserData).toHaveBeenCalledWith(userToCreate);
             expect(result).toEqual({ ...userToCreate, password: undefined });
@@ -200,7 +200,7 @@ describe('AuthService', () => {
 
             const result = await service.registerUser(username, pass, userToCreate.userInfo);
 
-            expect(createMock).toHaveBeenCalledWith(userToCreate);
+            expect(createMock).toHaveBeenCalledWith({ ...userToCreate, isPaid: true, additionalData: { trialEndDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } });
             expect(saveMock).toHaveBeenCalledWith(userToCreate);
             expect(result).toEqual({ ...userToCreate, password: undefined });
         });
@@ -377,7 +377,7 @@ describe('AuthService', () => {
             localUserRepository.save.mockResolvedValue(userToCreate);
 
             await serviceWithoutInit.registerUser(username, pass, userToCreate.userInfo);
-            expect(localUserRepository.create).toHaveBeenCalledWith(userToCreate);
+            expect(localUserRepository.create).toHaveBeenCalledWith({ ...userToCreate, isPaid: true, additionalData: { trialEndDate: expect.any(String) } });
             expect(userInitService.initializeUserData).not.toHaveBeenCalled();
             expect(localUserRepository.findOne).toHaveBeenCalledWith({ where: { email: username } });
         });

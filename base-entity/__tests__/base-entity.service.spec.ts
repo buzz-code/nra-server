@@ -12,6 +12,7 @@ import { fixTimezoneShift } from '@shared/utils/entity/fixTimezoneShift.util';
 
 jest.mock('../base-entity.util', () => ({
   validateNotTrialEnded: jest.fn().mockResolvedValue(undefined),
+  validateAccessNotEnded: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('@shared/utils/entity/fixTimezoneShift.util', () => ({
