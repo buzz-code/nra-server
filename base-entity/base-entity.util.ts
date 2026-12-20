@@ -49,9 +49,32 @@ export async function validateBulk<T extends Entity>(bulk: any[], model: any) {
     }
 }
 
+export const ACCESS_ENDED_MESSAGE = 'הגישה למערכת הסתיימה. לחידוש הגישה יש להסדיר את התשלום';
+
+// accessEndDate is the last day of access (inclusive): blocked from the day after.
+export function isAccessEnded(additionalData: any): boolean {
+    if (!additionalData?.accessEndDate) return false;
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    return Date.now() >= new Date(additionalData.accessEndDate).getTime() + DAY_MS;
+}
+
+// Admin-set per-user access end date (additionalData.accessEndDate), applies even to paid users.
+// Clearing the date restores access.
+export async function validateAccessNotEnded(auth: any, dataSource: DataSource) {
+    const userId = getUserIdFromUser(auth);
+    if (!userId || isAdmin(auth)) return;
+
+    const userInfo = await dataSource.getRepository(User)
+        .findOne({ where: { id: userId }, select: { additionalData: true } });
+    if (isAccessEnded(userInfo?.additionalData)) {
+        throw new BadRequestException(ACCESS_ENDED_MESSAGE);
+    }
+}
+
 export async function validateUserHasPaid(auth: any, dataSource: DataSource, message = 'פעולה זו דורשת תשלום') {
     const userId = getUserIdFromUser(auth);
     if (!userId) return;
+    await validateAccessNotEnded(auth, dataSource);
 
     const userInfo = await dataSource.getRepository(User)
         .findOne({ where: { id: userId }, select: { isPaid: true } });
@@ -63,6 +86,7 @@ export async function validateUserHasPaid(auth: any, dataSource: DataSource, mes
 export async function validateNotTrialEnded(auth: any, dataSource: DataSource, message = 'פעולה זו דורשת תשלום') {
     const userId = getUserIdFromUser(auth);
     if (!userId) return;
+    await validateAccessNotEnded(auth, dataSource);
 
     const userInfo = await dataSource.getRepository(User)
         .findOne({ where: { id: userId }, select: { isPaid: true, additionalData: true } });

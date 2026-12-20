@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
-import { validateBulk, validateUserHasPaid, validateNotTrialEnded, getUserAdditionalData, getUserMailAddressFrom } from '../base-entity.util';
+import { validateBulk, validateUserHasPaid, validateNotTrialEnded, validateAccessNotEnded, getUserAdditionalData, getUserMailAddressFrom } from '../base-entity.util';
 import { User } from '@shared/entities/User.entity';
 import { IsString, IsNumber, IsNotEmpty } from 'class-validator';
 import { CrudValidationGroups } from '@dataui/crud';
@@ -152,6 +152,32 @@ describe('base-entity.util', () => {
       await expect(validateNotTrialEnded({}, mockDataSource as DataSource))
         .resolves.not.toThrow();
       expect(mockUserRepository.findOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('validateAccessNotEnded', () => {
+    const daysFromNow = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+
+    it('blocks paid user after access end date', async () => {
+      mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: { accessEndDate: daysFromNow(-2) } });
+      await expect(validateAccessNotEnded({ id: 1 }, mockDataSource as DataSource)).rejects.toThrow(BadRequestException);
+      await expect(validateUserHasPaid({ id: 1 }, mockDataSource as DataSource)).rejects.toThrow(BadRequestException);
+      await expect(validateNotTrialEnded({ id: 1 }, mockDataSource as DataSource)).rejects.toThrow(BadRequestException);
+    });
+
+    it('allows user before access end date', async () => {
+      mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: { accessEndDate: daysFromNow(1) } });
+      await expect(validateAccessNotEnded({ id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
+    });
+
+    it('allows user on the access end date itself', async () => {
+      mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: { accessEndDate: daysFromNow(-0.5) } });
+      await expect(validateAccessNotEnded({ id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
+    });
+
+    it('allows user without access end date', async () => {
+      mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: {} });
+      await expect(validateAccessNotEnded({ id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
     });
   });
 

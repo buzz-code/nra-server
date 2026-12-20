@@ -15,7 +15,7 @@ import { isAdmin } from "@shared/utils/permissionsUtil";
 import { getAsNumberArray } from "@shared/utils/queryParam.util";
 import { fixTimezoneShift } from "@shared/utils/entity/fixTimezoneShift.util";
 import { getBulkEditFieldsByColumnType, getBulkEditUpdate, validateBulkEditUpdate } from "@shared/utils/entity/bulkEdit.util";
-import { validateNotTrialEnded } from "./base-entity.util";
+import { validateAccessNotEnded, validateNotTrialEnded } from "./base-entity.util";
 import { NO_DATA_FILTER } from "@shared/auth/crud-auth.filter";
 
 export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
@@ -68,6 +68,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     // the userId in the payload needs pinning.
     @Override()
     async updateOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
+        await validateAccessNotEnded(req.auth, this.dataSource);
         const userId = getUserIdFromUser(req.auth);
         this.applyUserId(dto, userId);
         this.dropNestedCollections(dto, userId);
