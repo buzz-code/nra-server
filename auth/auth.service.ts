@@ -71,6 +71,7 @@ export class AuthService {
       password: pass,
       permissions: {},
       userInfo,
+      isPaid: true,
       additionalData: { trialEndDate: getNewUserAccessEndDate() },
     });
     const user = await this.userRepository.save(userToCreate);

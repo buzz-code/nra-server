@@ -96,14 +96,19 @@ describe('base-entity.util', () => {
           await expect(validate({ id: 1 }, mockDataSource as DataSource)).rejects.toThrow(BadRequestException);
         });
 
-        it('allows an unpaid user on the last day itself', async () => {
-          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: false, additionalData: { trialEndDate: daysFromNow(-0.5) } });
+        it('allows an active user on the last day itself', async () => {
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: { trialEndDate: daysFromNow(-0.5) } });
           await expect(validate({ id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
         });
 
-        it('allows an unpaid user with no date', async () => {
-          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: false, additionalData: null });
+        it('allows an active user with no date', async () => {
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: null });
           await expect(validate({ id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
+        });
+
+        it('blocks a not-active user even with a future date', async () => {
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: false, additionalData: { trialEndDate: daysFromNow(30) } });
+          await expect(validate({ id: 1 }, mockDataSource as DataSource)).rejects.toThrow(BadRequestException);
         });
 
         it('never blocks an admin', async () => {

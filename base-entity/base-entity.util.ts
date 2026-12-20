@@ -51,12 +51,13 @@ export async function validateBulk<T extends Entity>(bulk: any[], model: any) {
 
 export const ACCESS_ENDED_MESSAGE = 'הגישה למערכת הסתיימה. לחידוש הגישה יש להסדיר את התשלום';
 
-// additionalData.trialEndDate is the user's last day of access (inclusive), for every user,
-// paid or not: blocked from the day after. No date means no limit.
-export function isAccessEnded(additionalData: any): boolean {
-    if (!additionalData?.trialEndDate) return false;
+// A user that is not active (isPaid = false) is always blocked. An active user is blocked from
+// the day after additionalData.trialEndDate (last day of access, inclusive). No date = no limit.
+export function isAccessEnded(user: { isPaid?: boolean, additionalData?: any }): boolean {
+    if (!user?.isPaid) return true;
+    if (!user.additionalData?.trialEndDate) return false;
     const DAY_MS = 24 * 60 * 60 * 1000;
-    return Date.now() >= new Date(additionalData.trialEndDate).getTime() + DAY_MS;
+    return Date.now() >= new Date(user.additionalData.trialEndDate).getTime() + DAY_MS;
 }
 
 export async function validateAccessNotEnded(auth: any, dataSource: DataSource) {
@@ -64,13 +65,13 @@ export async function validateAccessNotEnded(auth: any, dataSource: DataSource) 
     if (!userId || isAdmin(auth)) return;
 
     const userInfo = await dataSource.getRepository(User)
-        .findOne({ where: { id: userId }, select: { additionalData: true } });
-    if (isAccessEnded(userInfo?.additionalData)) {
+        .findOne({ where: { id: userId }, select: { isPaid: true, additionalData: true } });
+    if (isAccessEnded(userInfo)) {
         throw new BadRequestException(ACCESS_ENDED_MESSAGE);
     }
 }
 
-// Kept for existing callers: access now depends only on the access end date, not on isPaid.
+// Kept for existing callers: same check as validateAccessNotEnded.
 export async function validateUserHasPaid(auth: any, dataSource: DataSource, _message?: string) {
     await validateAccessNotEnded(auth, dataSource);
 }
