@@ -72,6 +72,24 @@ class UserService<T extends Entity | User> extends BaseEntityService<T> {
 
                 return `עודכנו ${result.affected} משתמשים`;
             }
+            case 'bulkUpdateAccessEndDate': {
+                if (!isAdmin(req.auth)) {
+                    throw new ForbiddenException();
+                }
+                const ids = getAsArray(req.parsed.extra.ids);
+                if (!ids) return 'לא נבחרו רשומות';
+                // Empty date clears the limit (query params turn an empty input into 'null'/'undefined')
+                const rawDate = req.parsed.extra.trialEndDate;
+                const trialEndDate = rawDate && rawDate !== 'null' && rawDate !== 'undefined' ? String(rawDate) : null;
+
+                const repo = this.dataSource.getRepository(User);
+                const users = await repo.find({ where: { id: In(ids) }, select: { id: true, additionalData: true } });
+                for (const user of users) {
+                    await repo.update({ id: user.id }, { additionalData: { ...(user.additionalData ?? {}), trialEndDate } });
+                }
+
+                return `עודכנו ${users.length} משתמשים`;
+            }
         }
         return super.doAction(req, body);
     }

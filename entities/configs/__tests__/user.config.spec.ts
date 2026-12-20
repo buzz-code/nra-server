@@ -28,6 +28,43 @@ describe('userConfig bulkUpdatePaid', () => {
   });
 });
 
+describe('userConfig bulkUpdateAccessEndDate', () => {
+  function makeService() {
+    const ServiceClass = userConfig.service as any;
+    const repo = { metadata: { columns: [], relations: [], connection: { options: {} } } };
+    const service = new ServiceClass(repo, {});
+    const find = jest.fn().mockResolvedValue([
+      { id: 1, additionalData: { lateValue: 1, trialEndDate: '2025-01-01' } },
+      { id: 2, additionalData: null },
+    ]);
+    const update = jest.fn().mockResolvedValue({ affected: 1 });
+    service.dataSource = { getRepository: jest.fn().mockReturnValue({ find, update }) };
+    return { service, update };
+  }
+
+  const makeReq = (auth: any, trialEndDate?: string) => ({ auth, parsed: { extra: { action: 'bulkUpdateAccessEndDate', ids: '1,2', trialEndDate } } });
+
+  it('rejects a non-admin caller without updating', async () => {
+    const { service, update } = makeService();
+    await expect(service.doAction(makeReq({ id: 5, permissions: {} }, '2027-08-31'), {})).rejects.toBeInstanceOf(ForbiddenException);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('sets the date and keeps other additionalData keys', async () => {
+    const { service, update } = makeService();
+    const result = await service.doAction(makeReq({ id: 1, permissions: { admin: true } }, '2027-08-31'), {});
+    expect(update).toHaveBeenCalledWith({ id: 1 }, { additionalData: { lateValue: 1, trialEndDate: '2027-08-31' } });
+    expect(update).toHaveBeenCalledWith({ id: 2 }, { additionalData: { trialEndDate: '2027-08-31' } });
+    expect(result).toBe('עודכנו 2 משתמשים');
+  });
+
+  it('clears the date when empty', async () => {
+    const { service, update } = makeService();
+    await service.doAction(makeReq({ id: 1, permissions: { admin: true } }, 'null'), {});
+    expect(update).toHaveBeenCalledWith({ id: 1 }, { additionalData: { lateValue: 1, trialEndDate: null } });
+  });
+});
+
 describe('userConfig write guards', () => {
   const ServiceClass = userConfig.service as any;
   const proto = Object.getPrototypeOf(ServiceClass.prototype);

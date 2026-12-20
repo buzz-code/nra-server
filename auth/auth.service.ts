@@ -71,6 +71,7 @@ export class AuthService {
       password: pass,
       permissions: {},
       userInfo,
+      additionalData: { trialEndDate: getNewUserAccessEndDate() },
     });
     const user = await this.userRepository.save(userToCreate);
     
@@ -224,4 +225,11 @@ export class AuthService {
       throw new BadRequestException('כתובת המייל כבר תפוסה');
     }
   }
+}
+
+// New users get a month of regular use (last day of access, YYYY-MM-DD)
+export const NEW_USER_ACCESS_DAYS = 30;
+export function getNewUserAccessEndDate(now = new Date()): string {
+  const end = new Date(now.getTime() + NEW_USER_ACCESS_DAYS * 24 * 60 * 60 * 1000);
+  return end.toISOString().slice(0, 10);
 }
