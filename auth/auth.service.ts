@@ -25,9 +25,6 @@ export interface UpdateProfileData {
   mailAddressAlias?: string;
 }
 
-// additionalData keys only an admin may change (through the user resource, not the settings page)
-const ADMIN_MANAGED_KEYS = ['trialEndDate', 'customTrialMessage', 'customTrialEndedMessage'];
-
 const adminUser: IAuthenticatedUser = {
   id: -1,
   name: 'admin',
@@ -75,7 +72,7 @@ export class AuthService {
       password: pass,
       permissions: {},
       userInfo,
-      additionalData: { trialEndDate: getNewUserAccessEndDate() },
+      accessEndDate: getNewUserAccessEndDate(),
     });
     const user = await this.userRepository.save(userToCreate);
     
@@ -163,10 +160,9 @@ export class AuthService {
   async updateSettings(userId: number, data: any) {
     const user = await this.findUserOrThrow(userId);
 
-    const settings = Object.fromEntries(Object.entries(data ?? {}).filter(([key]) => !ADMIN_MANAGED_KEYS.includes(key)));
     user.additionalData = {
       ...user.additionalData,
-      ...settings
+      ...data
     };
 
     await this.userRepository.update(user.id, { additionalData: user.additionalData });

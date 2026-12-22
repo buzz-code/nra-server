@@ -160,7 +160,7 @@ describe('AuthService', () => {
 
             const result = await service.registerUser(username, pass, userToCreate.userInfo);
 
-            expect(createMock).toHaveBeenCalledWith({ ...userToCreate, additionalData: { trialEndDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } });
+            expect(createMock).toHaveBeenCalledWith({ ...userToCreate, accessEndDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
             expect(saveMock).toHaveBeenCalledWith(userToCreate);
             expect(userInitService.initializeUserData).toHaveBeenCalledWith(userToCreate);
             expect(result).toEqual({ ...userToCreate, password: undefined });
@@ -201,7 +201,7 @@ describe('AuthService', () => {
 
             const result = await service.registerUser(username, pass, userToCreate.userInfo);
 
-            expect(createMock).toHaveBeenCalledWith({ ...userToCreate, additionalData: { trialEndDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } });
+            expect(createMock).toHaveBeenCalledWith({ ...userToCreate, accessEndDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
             expect(saveMock).toHaveBeenCalledWith(userToCreate);
             expect(result).toEqual({ ...userToCreate, password: undefined });
         });
@@ -378,7 +378,7 @@ describe('AuthService', () => {
             localUserRepository.save.mockResolvedValue(userToCreate);
 
             await serviceWithoutInit.registerUser(username, pass, userToCreate.userInfo);
-            expect(localUserRepository.create).toHaveBeenCalledWith({ ...userToCreate, additionalData: { trialEndDate: expect.any(String) } });
+            expect(localUserRepository.create).toHaveBeenCalledWith({ ...userToCreate, accessEndDate: expect.any(String) });
             expect(userInitService.initializeUserData).not.toHaveBeenCalled();
             expect(localUserRepository.findOne).toHaveBeenCalledWith({ where: { email: username } });
         });
@@ -405,7 +405,7 @@ describe('AuthService', () => {
         });
 
         it('tells the client why the user is read-only', async () => {
-            const userStub = { id: 1, additionalData: { yemotWebhookToken: 'token', trialEndDate: '2020-01-01' } } as any as User;
+            const userStub = { id: 1, additionalData: { yemotWebhookToken: 'token' }, accessEndDate: '2020-01-01' } as any as User;
             jest.spyOn(userRepository, 'findOneBy').mockResolvedValue(userStub);
             jest.spyOn(userRepository, 'findOne').mockResolvedValue(userStub);
 
@@ -464,16 +464,6 @@ describe('AuthService', () => {
     });
 
     describe('updateSettings', () => {
-        it('ignores the keys only an admin may change', async () => {
-            const additionalData = { trialEndDate: '2026-01-01', customTrialMessage: 'x' };
-            jest.spyOn(userRepository, 'findOneBy').mockResolvedValue({ id: 1, additionalData } as any as User);
-            const updateMock = jest.spyOn(userRepository, 'update').mockResolvedValue(null);
-
-            await service.updateSettings(1, { pageSize: 10, customTrialMessage: null, trialEndDate: null });
-
-            expect(updateMock).toHaveBeenCalledWith(1, { additionalData: { ...additionalData, pageSize: 10 } });
-        });
-
         it('should update the user settings', async () => {
             const userId = 1;
             const userStub = {

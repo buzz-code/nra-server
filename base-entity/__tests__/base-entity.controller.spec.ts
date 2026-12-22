@@ -254,7 +254,7 @@ describe('BaseEntityController', () => {
     const readOnlyReq = (extra: any = {}) => ({ ...createMockCrudRequest(extra), auth: { id: 1 } }) as CrudRequest<any, any>;
 
     beforeEach(() => {
-      const user = { id: 1, isPaid: true, additionalData: { trialEndDate: '2020-01-01' } } as User;
+      const user = { id: 1, isPaid: true, accessEndDate: '2020-01-01' } as User;
       mockUserRepository.findOne = jest.fn().mockResolvedValue(user);
       mockUserRepository.findOneOrFail = jest.fn().mockResolvedValue(user);
       controller = new BaseEntityController<TestEntity>(service, TestEntity, ['preview']);

@@ -52,41 +52,36 @@ export async function validateBulk<T extends Entity>(bulk: any[], model: any) {
 export const ACCESS_ENDED_MESSAGE = 'הגישה לעריכה הסתיימה והמערכת פתוחה לצפייה בלבד. לחידוש הגישה יש להסדיר את התשלום';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const getDay = (daysFromToday = 0): string => new Date(Date.now() + daysFromToday * DAY_MS).toISOString().slice(0, 10);
 
-// The access date alone decides (isPaid is only a record of payment): from the day after
-// additionalData.trialEndDate (last day of access, inclusive) the user is read-only - sees,
-// exports and reports on everything but changes nothing. No date = no limit.
-export function isAccessEnded(user: { additionalData?: any }): boolean {
-    const trialEndDate = user?.additionalData?.trialEndDate;
-    if (!trialEndDate) return false;
-    return Date.now() >= new Date(trialEndDate).getTime() + DAY_MS;
+// User.accessEndDate (last day of access, YYYY-MM-DD) alone decides: from the day after it the user
+// is read-only - sees, exports and reports on everything but changes nothing. No date = no limit.
+export function getReadOnlyMessage(user: { accessEndDate?: string | null }): string | null {
+    return user?.accessEndDate && user.accessEndDate < getDay() ? ACCESS_ENDED_MESSAGE : null;
 }
 
-// The same rule as an SQL condition, for filtering users. Bind :today to getToday().
-export function getAccessEndedSql(additionalDataColumn: string): string {
-    const json = `IF(JSON_VALID(${additionalDataColumn}), ${additionalDataColumn}, '{}')`;
-    const date = `LEFT(JSON_UNQUOTE(JSON_EXTRACT(${json}, '$.trialEndDate')), 10)`;
-    return `COALESCE(${date} REGEXP '^[0-9]{4}-' AND ${date} < :today, 0)`;
-}
+// New users get a month of regular use
+export const getNewUserAccessEndDate = (): string => getDay(30);
 
-export const getToday = (now = new Date()): string => now.toISOString().slice(0, 10);
-
-// New users get a month of regular use (last day of access, YYYY-MM-DD)
-export const NEW_USER_ACCESS_DAYS = 30;
-export function getNewUserAccessEndDate(now = new Date()): string {
-    return getToday(new Date(now.getTime() + NEW_USER_ACCESS_DAYS * DAY_MS));
-}
-
-// Why the user is read-only, or null.
-export function getReadOnlyMessage(user: { additionalData?: any }): string | null {
-    return isAccessEnded(user) ? ACCESS_ENDED_MESSAGE : null;
+// SQL conditions for the user list, by access status
+export function getAccessFilter(status: string, column: string): [string, Record<string, string>] | undefined {
+    const today = getDay();
+    const soon = getDay(30);
+    const [year, month] = today.split('-').map(Number);
+    const yearEnd = `${month > 8 ? year + 1 : year}-08-31`;
+    switch (status) {
+        case 'active': return [`(${column} IS NULL OR ${column} >= :today)`, { today }];
+        case 'endingSoon': return [`${column} BETWEEN :today AND :soon`, { today, soon }];
+        case 'yearEnd': return [`${column} >= :yearEnd`, { yearEnd }];
+        case 'ended': return [`${column} < :today`, { today }];
+    }
 }
 
 export async function getReadOnlyMessageByAuth(auth: any, userRepository: Repository<User>): Promise<string | null> {
     const userId = getUserIdFromUser(auth);
     if (!userId) return null;
 
-    return getReadOnlyMessage(await userRepository.findOne({ where: { id: userId }, select: { additionalData: true } }));
+    return getReadOnlyMessage(await userRepository.findOne({ where: { id: userId }, select: { accessEndDate: true } }));
 }
 
 export async function validateNotReadOnly(auth: any, dataSource: DataSource) {
