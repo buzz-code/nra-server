@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
-import { validateBulk, validateUserHasPaid, validateNotTrialEnded, validateAccessNotEnded, validateNotReadOnly, getReadOnlyMessage, READ_ONLY_MESSAGE, ACCESS_ENDED_MESSAGE, getUserAdditionalData, getUserMailAddressFrom } from '../base-entity.util';
+import { validateBulk, validateUserHasPaid, validateNotTrialEnded, validateAccessNotEnded, validateNotReadOnly, getReadOnlyMessage, getAccessEndedSql, ACCESS_ENDED_MESSAGE, getUserAdditionalData, getUserMailAddressFrom } from '../base-entity.util';
 import { User } from '@shared/entities/User.entity';
 import { IsString, IsNumber, IsNotEmpty } from 'class-validator';
 import { CrudValidationGroups } from '@dataui/crud';
@@ -106,9 +106,9 @@ describe('base-entity.util', () => {
           await expect(validate({ id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
         });
 
-        it('blocks a not-active user even with a future date', async () => {
+        it('allows an unpaid user until the date', async () => {
           mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: false, additionalData: { trialEndDate: daysFromNow(30) } });
-          await expect(validate({ id: 1 }, mockDataSource as DataSource)).rejects.toThrow(BadRequestException);
+          await expect(validate({ id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
         });
 
         it('never blocks an admin', async () => {
@@ -125,39 +125,22 @@ describe('base-entity.util', () => {
     }
   });
 
-  describe('read-only mark (additionalData.readOnly)', () => {
-    it('explains why the user is read-only', () => {
-      expect(getReadOnlyMessage({ isPaid: true, additionalData: { readOnly: true } })).toBe(READ_ONLY_MESSAGE);
-      expect(getReadOnlyMessage({ isPaid: false, additionalData: { readOnly: true } })).toBe(READ_ONLY_MESSAGE);
-      expect(getReadOnlyMessage({ isPaid: false })).toBe(ACCESS_ENDED_MESSAGE);
-      expect(getReadOnlyMessage({ isPaid: true, additionalData: { readOnly: false } })).toBeNull();
+  describe('getReadOnlyMessage', () => {
+    it('depends on the access date only', () => {
+      expect(getReadOnlyMessage({ additionalData: { trialEndDate: '2020-01-01' } })).toBe(ACCESS_ENDED_MESSAGE);
+      expect(getReadOnlyMessage({ additionalData: { trialEndDate: '2999-01-01' } })).toBeNull();
+      expect(getReadOnlyMessage({ additionalData: null })).toBeNull();
     });
 
-    it('blocks a marked active user', async () => {
-      mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: { readOnly: true } });
-      await expect(validateNotReadOnly({ id: 1 }, mockDataSource as DataSource)).rejects.toThrow(READ_ONLY_MESSAGE);
+    it('follows the effective user', async () => {
+      const users = { 1: { additionalData: null }, 2: { additionalData: { trialEndDate: '2020-01-01' } } };
+      mockUserRepository.findOne = jest.fn().mockImplementation(async ({ where }) => users[where.id]);
+      await expect(validateNotReadOnly({ id: 2, effective_id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
+      await expect(validateNotReadOnly({ id: 1, effective_id: 2 }, mockDataSource as DataSource)).rejects.toThrow(ACCESS_ENDED_MESSAGE);
     });
 
-    describe('with an effective user', () => {
-      const mockUsers = (users: Record<number, any>) => {
-        mockUserRepository.findOne = jest.fn().mockImplementation(async ({ where }) => users[where.id]);
-      };
-      const auth = { id: 2, effective_id: 1 };
-
-      it('blocks when only the login user is marked', async () => {
-        mockUsers({ 1: { isPaid: true }, 2: { isPaid: true, additionalData: { readOnly: true } } });
-        await expect(validateNotReadOnly(auth, mockDataSource as DataSource)).rejects.toThrow(READ_ONLY_MESSAGE);
-      });
-
-      it('blocks when the effective user is read-only', async () => {
-        mockUsers({ 1: { isPaid: false }, 2: { isPaid: true } });
-        await expect(validateNotReadOnly(auth, mockDataSource as DataSource)).rejects.toThrow(ACCESS_ENDED_MESSAGE);
-      });
-
-      it('takes the access rule from the effective user only', async () => {
-        mockUsers({ 1: { isPaid: true }, 2: { isPaid: false } });
-        await expect(validateNotReadOnly(auth, mockDataSource as DataSource)).resolves.not.toThrow();
-      });
+    it('has an SQL form on the given column', () => {
+      expect(getAccessEndedSql('u.additionalData')).toContain("JSON_EXTRACT(IF(JSON_VALID(u.additionalData), u.additionalData, '{}'), '$.trialEndDate')");
     });
   });
 

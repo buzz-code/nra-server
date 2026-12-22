@@ -100,9 +100,31 @@ describe('userConfig write guards', () => {
     await service.createOne({ auth: manager }, one);
     await service.createMany({ auth: manager }, bulk);
     await service.updateOne({ auth: manager }, upd);
-    expect(one).toEqual({ name: 'n' });
+    expect(one).toEqual({ name: 'n', additionalData: { trialEndDate: expect.any(String) } });
     expect(bulk.bulk[0]).not.toHaveProperty('permissions');
     expect(upd).not.toHaveProperty('permissions');
+  });
+
+  it('gives new users a month of access, unless a date was sent', async () => {
+    const one: any = { name: 'n' };
+    const bulk: any = { bulk: [{ additionalData: { trialEndDate: '2027-08-31' } }, { additionalData: { trialEndDate: null, a: 1 } }] };
+    await service.createOne({ auth: admin }, one);
+    await service.createMany({ auth: admin }, bulk);
+    const month = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    expect(one.additionalData).toEqual({ trialEndDate: month });
+    expect(one).not.toHaveProperty('isPaid');
+    expect(bulk.bulk.map(u => u.additionalData)).toEqual([{ trialEndDate: '2027-08-31' }, { trialEndDate: month, a: 1 }]);
+  });
+
+  it.each([['true', '= 0'], ['false', '= 1'], [undefined, null]])('filters by access date: hasAccess=%s', async (hasAccess, expected) => {
+    const andWhere = jest.fn();
+    spies.push(jest.spyOn(proto, 'createBuilder').mockResolvedValue({ alias: 'User', andWhere }));
+    await service.createBuilder({ extra: { hasAccess } }, {});
+    if (expected) {
+      expect(andWhere).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${expected}$`)), { today: expect.any(String) });
+    } else {
+      expect(andWhere).not.toHaveBeenCalled();
+    }
   });
 
   it('lets showUsersData users and admins write', async () => {

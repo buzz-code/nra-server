@@ -2,7 +2,9 @@ import { CrudAuthWithPermissionsFilter } from "@shared/auth/crud-auth.filter";
 import { BaseEntityModuleOptions, Entity } from "@shared/base-entity/interface";
 import { User } from "src/db/entities/User.entity";
 import { BaseEntityService } from "@shared/base-entity/base-entity.service";
-import { CreateManyDto, CrudRequest } from "@dataui/crud";
+import { getAccessEndedSql, getNewUserAccessEndDate, getToday } from "@shared/base-entity/base-entity.util";
+import { CreateManyDto, CrudRequest, CrudRequestOptions } from "@dataui/crud";
+import { ParsedRequestParams } from "@dataui/crud-request";
 import { DeepPartial, In } from "typeorm";
 import { getAsArray, getAsBoolean } from "@shared/utils/queryParam.util";
 import { hasPermission, isAdmin, permissionKeys } from "@shared/utils/permissionsUtil";
@@ -29,14 +31,34 @@ function assertCanWriteUsers(auth: any, dtos: any[] = []) {
     dtos.forEach(dto => { if (dto) delete dto.permissions; });
 }
 
+// A user created without an access date gets the same month as a self-registered one.
+function setDefaultAccessEndDate(dto: any) {
+    if (!dto.additionalData?.trialEndDate) {
+        dto.additionalData = { ...(dto.additionalData ?? {}), trialEndDate: getNewUserAccessEndDate() };
+    }
+}
+
 class UserService<T extends Entity | User> extends BaseEntityService<T> {
+    // extra.hasAccess=true/false: users whose access date has not passed / has passed
+    async createBuilder(parsed: ParsedRequestParams, options: CrudRequestOptions, many = true, withDeleted = false) {
+        const builder = await super.createBuilder(parsed, options, many, withDeleted);
+        const hasAccess = getAsBoolean((parsed.extra as any)?.hasAccess);
+        if (typeof hasAccess === 'boolean') {
+            const ended = getAccessEndedSql(`${builder.alias}.additionalData`);
+            builder.andWhere(`${ended} = ${hasAccess ? 0 : 1}`, { today: getToday() });
+        }
+        return builder;
+    }
+
     async createOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
         assertCanWriteUsers(req.auth, [dto]);
+        setDefaultAccessEndDate(dto);
         return super.createOne(req, dto);
     }
 
     async createMany(req: CrudRequest<any>, dto: CreateManyDto<DeepPartial<T>>): Promise<T[]> {
         assertCanWriteUsers(req.auth, dto?.bulk);
+        dto?.bulk?.forEach(setDefaultAccessEndDate);
         return super.createMany(req, dto);
     }
 
