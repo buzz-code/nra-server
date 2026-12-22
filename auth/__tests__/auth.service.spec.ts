@@ -1,3 +1,4 @@
+import { READ_ONLY_MESSAGE } from '@shared/base-entity/base-entity.util';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthService } from '../auth.service';
 import { JwtService } from '@nestjs/jwt';
@@ -395,11 +396,21 @@ describe('AuthService', () => {
             } as any as User;
 
             const findOneByMock = jest.spyOn(userRepository, 'findOneBy').mockResolvedValue(userStub);
+            jest.spyOn(userRepository, 'findOne').mockResolvedValue({ ...userStub, isPaid: true } as any as User);
 
             const result = await service.getProfile(userId);
 
             expect(findOneByMock).toHaveBeenCalledWith({ id: userId });
-            expect(result).toEqual({ ...userStub, yemotLegacyRouteDeadline: null });
+            expect(result).toEqual({ ...userStub, yemotLegacyRouteDeadline: null, readOnlyMessage: null });
+        });
+
+        it('tells the client why the user is read-only', async () => {
+            const userStub = { id: 1, isPaid: true, additionalData: { yemotWebhookToken: 'token', readOnly: true } } as any as User;
+            jest.spyOn(userRepository, 'findOneBy').mockResolvedValue(userStub);
+            jest.spyOn(userRepository, 'findOne').mockResolvedValue(userStub);
+
+            const result = await service.getProfile(1);
+            expect(result.readOnlyMessage).toBe(READ_ONLY_MESSAGE);
         });
 
         it('includes yemotLegacyRouteDeadline from YEMOT_LEGACY_ROUTE_DEADLINE when set', async () => {
@@ -453,6 +464,16 @@ describe('AuthService', () => {
     });
 
     describe('updateSettings', () => {
+        it('ignores the keys only an admin may change', async () => {
+            const additionalData = { readOnly: true, trialEndDate: '2026-01-01' };
+            jest.spyOn(userRepository, 'findOneBy').mockResolvedValue({ id: 1, additionalData } as any as User);
+            const updateMock = jest.spyOn(userRepository, 'update').mockResolvedValue(null);
+
+            await service.updateSettings(1, { pageSize: 10, readOnly: false, trialEndDate: null });
+
+            expect(updateMock).toHaveBeenCalledWith(1, { additionalData: { ...additionalData, pageSize: 10 } });
+        });
+
         it('should update the user settings', async () => {
             const userId = 1;
             const userStub = {

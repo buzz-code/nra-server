@@ -11,7 +11,7 @@ import { MailData } from "@shared/utils/mail/interface";
 import { MailAddress } from "@shared/entities/MailAddress.entity";
 import { CommonFileResponse, exportFormatDict } from "@shared/utils/report/types";
 import { generateCommonFileResponse } from "@shared/utils/report/report.util";
-import { validateBulk, validateUserHasPaid } from "./base-entity.util";
+import { getReadOnlyMessage, validateBulk, validateNotReadOnly } from "./base-entity.util";
 import * as addressparser from 'addressparser';
 import { User } from "@shared/entities/User.entity";
 import { mailDomain } from "@shared/config/mail-workflows";
@@ -19,7 +19,8 @@ import { mailDomain } from "@shared/config/mail-workflows";
 export class BaseEntityController<T extends Entity> implements CrudController<T> {
     constructor(
         public service: BaseEntityService<T>,
-        private model: any
+        private model: any,
+        private readOnlyActions: string[] = [],
     ) { }
 
     private getUserById(userId: number) {
@@ -31,7 +32,6 @@ export class BaseEntityController<T extends Entity> implements CrudController<T>
     }
 
     protected async exportFile(req: CrudRequest<any, any>): Promise<CommonFileResponse> {
-        await validateUserHasPaid(req.auth, this.service.dataSource);
         const formatKey = req.parsed.extra?.format;
         if (!Object.prototype.hasOwnProperty.call(exportFormatDict, formatKey ?? '')) {
             throw new BadRequestException('unknown format ' + formatKey);
@@ -69,6 +69,8 @@ export class BaseEntityController<T extends Entity> implements CrudController<T>
         let response: string = null;
         let isFullSuccess = false;
         try {
+            const readOnlyMessage = getReadOnlyMessage(user);
+            if (readOnlyMessage) throw new Error(readOnlyMessage);
             const importDefinition = this.service.getImportDefinition();
             const bulk = await parseExcelFileAdvanced(fileBase64, importDefinition.importFields, importDefinition.specialFields ?? []);
             bulk.forEach(item => {
@@ -124,12 +126,15 @@ export class BaseEntityController<T extends Entity> implements CrudController<T>
     }
 
     protected async getReportData(req: CrudRequest): Promise<CommonFileResponse> {
-        await validateUserHasPaid(req.auth, this.service.dataSource);
         const { generator, params } = await this.service.getReportData(req);
         return generateCommonFileResponse(generator, params, this.service.dataSource);
     }
 
-    protected async doAction(req: CrudRequest, body: any): Promise<any> {
+    // Actions are blocked for a read-only user unless the entity lists them in readOnlyActions.
+    protected async doAction(req: CrudRequest<any, any>, body: any): Promise<any> {
+        if (!this.readOnlyActions.includes(req.parsed.extra?.action)) {
+            await validateNotReadOnly(req.auth, this.service.dataSource);
+        }
         return this.service.doAction(req, body);
     }
 

@@ -25,6 +25,8 @@ export interface BaseEntityModuleOptions {
     providers?: Provider[];
     /** Columns the "bulkEdit" action may update; the action is enabled only when set. */
     bulkEditFields?: string[];
+    /** Actions that change no data (downloads, previews), so a read-only user may run them too. */
+    readOnlyActions?: string[];
 }
 
 export interface ImportDefinition {

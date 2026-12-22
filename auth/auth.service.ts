@@ -12,6 +12,7 @@ import * as cookie from 'cookie';
 import { IAuthenticatedUser } from './auth.types';
 import { getYemotLegacyRouteDeadline } from '@shared/utils/yemot/yemot-legacy-route.util';
 import { IUserInitializationService, USER_INITIALIZATION_SERVICE } from './user-initialization.interface';
+import { getReadOnlyMessageByAuth } from '@shared/base-entity/base-entity.util';
 import { getMailWorkflowRequestConfig, mailWorkflowUrls } from '@shared/config/mail-workflows';
 
 const MAIL_ALIAS_REGEX = /^[a-z0-9._-]{3,64}$/;
@@ -23,6 +24,9 @@ export interface UpdateProfileData {
   mailAddressTitle?: string;
   mailAddressAlias?: string;
 }
+
+// additionalData keys only an admin may change (through the user resource, not the settings page)
+const ADMIN_MANAGED_KEYS = ['readOnly', 'trialEndDate', 'customTrialMessage', 'customTrialEndedMessage'];
 
 const adminUser: IAuthenticatedUser = {
   id: -1,
@@ -148,20 +152,22 @@ export class AuthService {
       await this.userRepository.update(user.id, { additionalData: user.additionalData });
     }
 
-    // Computed, not persisted - keeps it out of additionalData so a client
-    // updateSettings call can't accidentally echo a stale value back.
+    // Computed, not persisted - keeps them out of additionalData so a client
+    // updateSettings call can't accidentally echo stale values back.
     return {
       ...this.getSafeUserDetails(user),
       yemotLegacyRouteDeadline: getYemotLegacyRouteDeadline()?.toISOString() ?? null,
+      readOnlyMessage: await getReadOnlyMessageByAuth(user, this.userRepository),
     };
   }
 
   async updateSettings(userId: number, data: any) {
     const user = await this.findUserOrThrow(userId);
 
+    const settings = Object.fromEntries(Object.entries(data ?? {}).filter(([key]) => !ADMIN_MANAGED_KEYS.includes(key)));
     user.additionalData = {
       ...user.additionalData,
-      ...data
+      ...settings
     };
 
     await this.userRepository.update(user.id, { additionalData: user.additionalData });

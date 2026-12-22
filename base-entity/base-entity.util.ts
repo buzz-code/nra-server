@@ -5,7 +5,7 @@ import { isAdmin } from "@shared/utils/permissionsUtil";
 import { User } from "@shared/entities/User.entity";
 import { plainToInstance, Type } from "class-transformer";
 import { ArrayNotEmpty, IsArray, validate, ValidateNested } from "class-validator";
-import { DataSource } from "typeorm";
+import { DataSource, Repository } from "typeorm";
 import { Entity } from "./interface";
 
 export async function validateBulk<T extends Entity>(bulk: any[], model: any) {
@@ -49,9 +49,10 @@ export async function validateBulk<T extends Entity>(bulk: any[], model: any) {
     }
 }
 
-export const ACCESS_ENDED_MESSAGE = 'הגישה למערכת הסתיימה. לחידוש הגישה יש להסדיר את התשלום';
+export const READ_ONLY_MESSAGE = 'המשתמש מוגדר לצפייה בלבד';
+export const ACCESS_ENDED_MESSAGE = 'הגישה לעריכה הסתיימה והמערכת פתוחה לצפייה בלבד. לחידוש הגישה יש להסדיר את התשלום';
 
-// A user that is not active (isPaid = false) is always blocked. An active user is blocked from
+// Access has ended for a user that is not active (isPaid = false), and for an active user from
 // the day after additionalData.trialEndDate (last day of access, inclusive). No date = no limit.
 export function isAccessEnded(user: { isPaid?: boolean, additionalData?: any }): boolean {
     if (!user?.isPaid) return true;
@@ -60,18 +61,39 @@ export function isAccessEnded(user: { isPaid?: boolean, additionalData?: any }):
     return Date.now() >= new Date(user.additionalData.trialEndDate).getTime() + DAY_MS;
 }
 
-export async function validateAccessNotEnded(auth: any, dataSource: DataSource) {
-    const userId = getUserIdFromUser(auth);
-    if (!userId || isAdmin(auth)) return;
+// A read-only user sees, exports and reports on everything but changes nothing: either marked so
+// by an admin (additionalData.readOnly) or because the access has ended. Returns why, or null.
+export function getReadOnlyMessage(user: { isPaid?: boolean, additionalData?: any }): string | null {
+    if (user?.additionalData?.readOnly) return READ_ONLY_MESSAGE;
+    return isAccessEnded(user) ? ACCESS_ENDED_MESSAGE : null;
+}
 
-    const userInfo = await dataSource.getRepository(User)
-        .findOne({ where: { id: userId }, select: { isPaid: true, additionalData: true } });
-    if (isAccessEnded(userInfo)) {
-        throw new BadRequestException(ACCESS_ENDED_MESSAGE);
+// The access rule follows the effective user; the read-only mark also works on the login user itself.
+export async function getReadOnlyMessageByAuth(auth: any, userRepository: Repository<User>): Promise<string | null> {
+    const userId = getUserIdFromUser(auth);
+    if (!userId) return null;
+
+    const select = { isPaid: true, additionalData: true };
+    const message = getReadOnlyMessage(await userRepository.findOne({ where: { id: userId }, select }));
+    if (message || !auth.id || auth.id === userId) return message;
+
+    const loginUser = await userRepository.findOne({ where: { id: auth.id }, select });
+    return loginUser?.additionalData?.readOnly ? READ_ONLY_MESSAGE : null;
+}
+
+export async function validateNotReadOnly(auth: any, dataSource: DataSource) {
+    const message = await getReadOnlyMessageByAuth(auth, dataSource.getRepository(User));
+    if (message) {
+        // Not a 403: the client logs the user out on 401/403
+        throw new BadRequestException(message);
     }
 }
 
-// Kept for existing callers: same check as validateAccessNotEnded.
+// Kept for existing callers: same check as validateNotReadOnly.
+export async function validateAccessNotEnded(auth: any, dataSource: DataSource) {
+    await validateNotReadOnly(auth, dataSource);
+}
+
 export async function validateUserHasPaid(auth: any, dataSource: DataSource, _message?: string) {
     await validateAccessNotEnded(auth, dataSource);
 }

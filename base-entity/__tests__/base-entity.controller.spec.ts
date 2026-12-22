@@ -13,6 +13,8 @@ import { ObjectLiteral } from '@dataui/crud-util';
 import { ImportFile } from '@shared/entities/ImportFile.entity';
 import * as addressparser from 'addressparser';
 import { IsNotEmpty, IsOptional } from 'class-validator';
+import * as reportUtil from '@shared/utils/report/report.util';
+import { READ_ONLY_MESSAGE } from '../base-entity.util';
 
 jest.mock('addressparser');
 
@@ -67,8 +69,10 @@ describe('BaseEntityController', () => {
     mockUserRepository = {
       findOneOrFail: jest.fn().mockResolvedValue({
         id: 1,
+        isPaid: true,
         bccAddress: 'test@example.com'
       }),
+      findOne: jest.fn().mockResolvedValue({ isPaid: true }),
     };
 
     mockMailAddressRepository = {
@@ -243,6 +247,37 @@ describe('BaseEntityController', () => {
       expect(mockImportFileRepository.save).toHaveBeenCalled();
       expect(result.fullSuccess).toBe(false);
       expect(result.response).toContain('ארעה שגיאה');
+    });
+  });
+
+  describe('read-only user', () => {
+    const readOnlyReq = (extra: any = {}) => ({ ...createMockCrudRequest(extra), auth: { id: 1 } }) as CrudRequest<any, any>;
+
+    beforeEach(() => {
+      const user = { id: 1, isPaid: true, additionalData: { readOnly: true } } as User;
+      mockUserRepository.findOne = jest.fn().mockResolvedValue(user);
+      mockUserRepository.findOneOrFail = jest.fn().mockResolvedValue(user);
+      controller = new BaseEntityController<TestEntity>(service, TestEntity, ['preview']);
+    });
+
+    it('may export and get reports', async () => {
+      jest.spyOn(exporter, 'getExportedFile').mockResolvedValue({} as any);
+      await expect(controller['exportFile'](readOnlyReq({ format: 'excel' }))).resolves.toBeDefined();
+      jest.spyOn(reportUtil, 'generateCommonFileResponse').mockResolvedValue({} as any);
+      await expect(controller['getReportData'](readOnlyReq())).resolves.toBeDefined();
+    });
+
+    it('may run only the actions listed in readOnlyActions', async () => {
+      await expect(controller['doAction'](readOnlyReq({ action: 'preview' }), {})).resolves.toEqual({ success: true });
+      await expect(controller['doAction'](readOnlyReq({ action: 'bulkEdit' }), {})).rejects.toThrow(READ_ONLY_MESSAGE);
+      expect(service.doAction).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not import a file sent by mail', async () => {
+      const result = await controller['importExcelFile'](1, 'base64data', 'test.xlsx', ImportFileSource.Email);
+      expect(service.createMany).not.toHaveBeenCalled();
+      expect(result.fullSuccess).toBe(false);
+      expect(result.response).toContain(READ_ONLY_MESSAGE);
     });
   });
 

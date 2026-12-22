@@ -87,6 +87,7 @@ describe('BaseYemotHandlerService', () => {
     id: 1,
     phoneNumber: '035586526',
     username: 'test-user',
+    isPaid: true,
   } as unknown as User;
 
   const createMockCall = (overrides = {}): Partial<Call> => ({
@@ -176,6 +177,15 @@ describe('BaseYemotHandlerService', () => {
         [{ type: 'text', data: 'המערכת לא מחוברת, אנא פני למזכירות. מספר המערכת: 0 3 5 5 8 6 5 2 6' }],
         { prependToNextAction: true },
       );
+    });
+
+    it('hangs up a call to a read-only user', async () => {
+      jest.spyOn(userRepo, 'findOne').mockResolvedValue({ ...mockUser, additionalData: { readOnly: true } } as unknown as User);
+
+      await handler.testGetUserByDidPhone();
+
+      expect(mockCall.hangup).toHaveBeenCalled();
+      expect(handler.getUser()).toBeUndefined();
     });
 
     it('should log retrieval attempt', async () => {

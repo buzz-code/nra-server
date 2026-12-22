@@ -15,7 +15,7 @@ import { isAdmin } from "@shared/utils/permissionsUtil";
 import { getAsNumberArray } from "@shared/utils/queryParam.util";
 import { fixTimezoneShift } from "@shared/utils/entity/fixTimezoneShift.util";
 import { getBulkEditFieldsByColumnType, getBulkEditUpdate, validateBulkEditUpdate } from "@shared/utils/entity/bulkEdit.util";
-import { validateAccessNotEnded, validateNotTrialEnded } from "./base-entity.util";
+import { validateNotReadOnly } from "./base-entity.util";
 import { NO_DATA_FILTER } from "@shared/auth/crud-auth.filter";
 
 export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
@@ -43,7 +43,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     @Override()
     async createOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
         this.assertCanCreate(req);
-        await validateNotTrialEnded(req.auth, this.dataSource);
+        await validateNotReadOnly(req.auth, this.dataSource);
         const userId = getUserIdFromUser(req.auth);
         this.insertUserDataBeforeCreate(dto, userId);
         this.dropNestedCollections(dto, userId);
@@ -54,7 +54,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     @Override()
     async createMany(req: CrudRequest<any>, dto: CreateManyDto<DeepPartial<T>>): Promise<T[]> {
         this.assertCanCreate(req);
-        await validateNotTrialEnded(req.auth, this.dataSource);
+        await validateNotReadOnly(req.auth, this.dataSource);
         const userId = getUserIdFromUser(req.auth);
         dto.bulk.forEach(item => {
             this.insertUserDataBeforeCreate(item, userId);
@@ -68,7 +68,7 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     // the userId in the payload needs pinning.
     @Override()
     async updateOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
-        await validateAccessNotEnded(req.auth, this.dataSource);
+        await validateNotReadOnly(req.auth, this.dataSource);
         const userId = getUserIdFromUser(req.auth);
         this.applyUserId(dto, userId);
         this.dropNestedCollections(dto, userId);
@@ -81,12 +81,19 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
     // Require the row to exist and be visible first.
     @Override()
     async replaceOne(req: CrudRequest<any>, dto: DeepPartial<T>): Promise<T> {
+        await validateNotReadOnly(req.auth, this.dataSource);
         const current = await this.getOneOrFail(req);
         const userId = getUserIdFromUser(req.auth);
         this.applyUserId(dto, userId);
         this.dropNestedCollections(dto, userId);
         await this.assertReferencesOwned([dto], userId, current);
         return super.replaceOne(req, dto);
+    }
+
+    @Override()
+    async deleteOne(req: CrudRequest<any>): Promise<void | T> {
+        await validateNotReadOnly(req.auth, this.dataSource);
+        return super.deleteOne(req);
     }
 
     private isValidField(field: string, joinOptions: JoinOptions): boolean {
