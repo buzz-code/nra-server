@@ -64,7 +64,7 @@ describe('Yemot stateless replay (e2e, two nodes)', () => {
 
   beforeEach(async () => {
     ds = await createRealDataSource();
-    await ds.getRepository(User).save({ name: 'Test', phoneNumber: '035586526' } as any);
+    await ds.getRepository(User).save({ name: 'Test', isPaid: true, phoneNumber: '035586526' } as any);
     nodeA = createNode(ds);
     nodeB = createNode(ds);
     values = { ApiPhone: '0501234567', ApiDID: '035586526', ApiExtension: '', ApiCallId: 'call-1' };

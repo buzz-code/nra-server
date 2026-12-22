@@ -9,6 +9,7 @@ export interface IAuthenticatedUser {
     impersonated?: boolean;
     additionalData?: any;
     yemotLegacyRouteDeadline?: string | null;
+    readOnlyMessage?: string | null;
 }
 
 export interface AuthenticatedRequest extends Request {

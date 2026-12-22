@@ -52,7 +52,7 @@ describe('Yemot router (e2e)', () => {
 
   it('marks the user migrated after a call on the secured path with the right token', async () => {
     const user = await ds.getRepository(User).save({
-      name: 'Test', phoneNumber: '035586526',
+      name: 'Test', isPaid: true, phoneNumber: '035586526',
       additionalData: { yemotWebhookToken: 'secret-token' },
     } as any);
 
@@ -64,7 +64,7 @@ describe('Yemot router (e2e)', () => {
 
   it('marks the user not migrated after a call on the legacy path', async () => {
     const user = await ds.getRepository(User).save({
-      name: 'Test', phoneNumber: '035586526',
+      name: 'Test', isPaid: true, phoneNumber: '035586526',
       additionalData: { yemotWebhookToken: 'secret-token', yemotUrlMigrated: true },
     } as any);
 
@@ -76,7 +76,7 @@ describe('Yemot router (e2e)', () => {
 
   it('does not migrate a call on the secured path with the wrong token', async () => {
     const user = await ds.getRepository(User).save({
-      name: 'Test', phoneNumber: '035586526',
+      name: 'Test', isPaid: true, phoneNumber: '035586526',
       additionalData: { yemotWebhookToken: 'secret-token' },
     } as any);
 
@@ -99,7 +99,7 @@ describe('Yemot router (e2e)', () => {
   it('still allows a secured-path call past YEMOT_LEGACY_ROUTE_DEADLINE', async () => {
     process.env.YEMOT_LEGACY_ROUTE_DEADLINE = '2000-01-01';
     await ds.getRepository(User).save({
-      name: 'Test', phoneNumber: '035586526',
+      name: 'Test', isPaid: true, phoneNumber: '035586526',
       additionalData: { yemotWebhookToken: 'secret-token' },
     } as any);
     const processCallSpy = jest.spyOn(StubHandler.prototype, 'processCall');
@@ -111,7 +111,7 @@ describe('Yemot router (e2e)', () => {
   });
 
   it('logs each Yemot request with its answers and the exact response sent', async () => {
-    await ds.getRepository(User).save({ name: 'Test', phoneNumber: '035586526' } as any);
+    await ds.getRepository(User).save({ name: 'Test', isPaid: true, phoneNumber: '035586526' } as any);
     const logSpy = jest.spyOn(Logger.prototype, 'log');
 
     const res = await request(app).post('/yemot/handle-call').send(requiredYemotFields({ val_2: '7', val_1: '872' })).type('form').expect(200);
@@ -151,7 +151,7 @@ describe('Yemot router (e2e)', () => {
 
     async function saveUser(additionalData: Record<string, any> = {}) {
       return ds.getRepository(User).save({
-        name: 'Test', phoneNumber: '035586526',
+        name: 'Test', isPaid: true, phoneNumber: '035586526',
         additionalData: { yemotWebhookToken: 'secret-token', ...additionalData },
       } as any);
     }

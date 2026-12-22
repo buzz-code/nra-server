@@ -6,13 +6,12 @@ import { CrudRequest } from '@dataui/crud';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { NO_DATA_FILTER } from '@shared/auth/crud-auth.filter';
 import { TypeOrmCrudService } from '@dataui/crud-typeorm';
-import { validateNotTrialEnded } from '../base-entity.util';
+import { validateNotReadOnly } from '../base-entity.util';
 import { ENTITY_EXPORTER, ENTITY_REPOSITORY } from '../interface';
 import { fixTimezoneShift } from '@shared/utils/entity/fixTimezoneShift.util';
 
 jest.mock('../base-entity.util', () => ({
-  validateNotTrialEnded: jest.fn().mockResolvedValue(undefined),
-  validateAccessNotEnded: jest.fn().mockResolvedValue(undefined),
+  validateNotReadOnly: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('@shared/utils/entity/fixTimezoneShift.util', () => ({
@@ -129,8 +128,8 @@ describe('BaseEntityService', () => {
     });
 
     jest.clearAllMocks();
-    // Reset validateNotTrialEnded mock
-    (validateNotTrialEnded as jest.Mock).mockResolvedValue(undefined);
+    // Reset validateNotReadOnly mock
+    (validateNotReadOnly as jest.Mock).mockResolvedValue(undefined);
     // Mock super.createOne by default
     jest.spyOn(TypeOrmCrudService.prototype, 'createOne').mockResolvedValue({ id: 1, ...mockDto });
     // Mock super.createMany by default
@@ -415,14 +414,22 @@ describe('BaseEntityService', () => {
         expect(service['entityColumns']).toEqual(entityColumns);
       });
 
-      it('should validate trial not ended', async () => {
+      it('should validate the user is not read-only', async () => {
         await service.createOne(mockReq, mockDto);
-        expect(validateNotTrialEnded).toHaveBeenCalledWith(mockReq.auth, dataSource);
+        expect(validateNotReadOnly).toHaveBeenCalledWith(mockReq.auth, dataSource);
       });
 
-      it('should handle trial ended validation failure', async () => {
-        (validateNotTrialEnded as jest.Mock).mockRejectedValue(new Error('Trial ended'));
-        await expect(service.createOne(mockReq, mockDto)).rejects.toThrow('Trial ended');
+      it('should handle read-only validation failure', async () => {
+        (validateNotReadOnly as jest.Mock).mockRejectedValue(new Error('read only'));
+        await expect(service.createOne(mockReq, mockDto)).rejects.toThrow('read only');
+      });
+
+      it('blocks every write of a read-only user', async () => {
+        (validateNotReadOnly as jest.Mock).mockRejectedValue(new Error('read only'));
+        await expect(service.createMany(mockReq, { bulk: [mockDto] })).rejects.toThrow('read only');
+        await expect(service.updateOne(mockReq, mockDto)).rejects.toThrow('read only');
+        await expect(service.replaceOne(mockReq, mockDto)).rejects.toThrow('read only');
+        await expect(service.deleteOne(mockReq)).rejects.toThrow('read only');
       });
 
       it('should inject user data for single item', async () => {
@@ -542,9 +549,9 @@ describe('BaseEntityService', () => {
         expect(service['entityColumns']).toEqual(entityColumns);
       });
 
-      it('should validate trial not ended', async () => {
+      it('should validate the user is not read-only', async () => {
         await service.createOne(mockReq, mockDto);
-        expect(validateNotTrialEnded).toHaveBeenCalledWith(mockReq.auth, dataSource);
+        expect(validateNotReadOnly).toHaveBeenCalledWith(mockReq.auth, dataSource);
       });
 
       it('should not inject userId for single item', async () => {

@@ -19,7 +19,7 @@ class FakeHandler extends BaseYemotHandlerService {
 describe('YemotScenarioRunner', () => {
   it('should run a simple scenario end-to-end', async () => {
     const scenario = new YemotScenarioBuilder('Fake handler test')
-      .seed('User', [{ id: 1, phoneNumber: '099999999', name: 'Test User' }])
+      .seed('User', [{ id: 1, phoneNumber: '099999999', name: 'Test User', isPaid: true }])
       .systemAsks('What is your name?')
       .userResponds('John')
       .systemAsks('What is your age?')
@@ -38,7 +38,7 @@ describe('YemotScenarioRunner', () => {
 
   it('should fail when message does not match', async () => {
     const scenario = new YemotScenarioBuilder('Mismatch test')
-      .seed('User', [{ id: 1, phoneNumber: '099999999', name: 'Test User' }])
+      .seed('User', [{ id: 1, phoneNumber: '099999999', name: 'Test User', isPaid: true }])
       .systemAsks('Wrong question text')
       .userResponds('John')
       .systemHangsUp()
@@ -52,7 +52,7 @@ describe('YemotScenarioRunner', () => {
 
   it('should support regex message matching', async () => {
     const scenario = new YemotScenarioBuilder('Regex test')
-      .seed('User', [{ id: 1, phoneNumber: '099999999', name: 'Test User' }])
+      .seed('User', [{ id: 1, phoneNumber: '099999999', name: 'Test User', isPaid: true }])
       .systemAsks(/what.*name/i)
       .userResponds('Alice')
       .systemAsks(/age/i)
@@ -77,7 +77,7 @@ describe('YemotScenarioRunner', () => {
     }
 
     const scenario = new YemotScenarioBuilder('Early hangup')
-      .seed('User', [{ id: 1, phoneNumber: '099999999', name: 'Test User' }])
+      .seed('User', [{ id: 1, phoneNumber: '099999999', name: 'Test User', isPaid: true }])
       .systemAsks(/what.*name/i)
       .userResponds('John')
       .systemHangsUp()
@@ -114,7 +114,7 @@ class MidCallWriteHandler extends BaseYemotHandlerService {
 describe('YemotScenarioRunner with a stateless handler', () => {
   const scenario = () =>
     new YemotScenarioBuilder('Mid-call write')
-      .seed('User', [{ id: 1, phoneNumber: '099999999', name: 'Test User' }])
+      .seed('User', [{ id: 1, phoneNumber: '099999999', name: 'Test User', isPaid: true }])
       .systemAsks('What is your name?')
       .userResponds('John')
       .systemAsks('What is your age?')

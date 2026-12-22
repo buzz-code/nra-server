@@ -13,6 +13,7 @@ import { CallSuspended, enableReplay, getReplayState, isReplaying } from './yemo
 import { YEMOT_LEGACY_ROUTE_EXPIRED_MESSAGE, isPastYemotLegacyRouteDeadline } from '../yemot-legacy-route.util';
 import { jwtConstants } from '@shared/auth/constants';
 import { jwtFromRequest } from '@shared/auth/jwt.strategy';
+import { getReadOnlyMessage } from '@shared/base-entity/base-entity.util';
 import { getUserIdFromUser } from '@shared/auth/auth.util';
 import { hasPermission, isAdmin, permissionKeys } from '@shared/utils/permissionsUtil';
 
@@ -29,6 +30,8 @@ class CallLogger extends Logger {
     if (!isReplaying(this.getCall())) super.log(message, ...optionalParams);
   }
 }
+
+const YEMOT_READ_ONLY_MESSAGE = 'המערכת פתוחה לצפייה בלבד ולא ניתן לדווח בטלפון, אנא פני למזכירות';
 
 export const YEMOT_HANDLER_FACTORY = 'YemotHandlerFactory';
 // A handler class with `static stateless = true` runs in stateless replay mode (see
@@ -311,6 +314,11 @@ export class BaseYemotHandlerService {
       this.logger.warn(`Rejecting call for user ${user.id}: webhook secret missing or does not match`);
       this.user = undefined;
       return this.hangupWithMessage(YEMOT_LEGACY_ROUTE_EXPIRED_MESSAGE);
+    }
+    if (getReadOnlyMessage(user)) {
+      this.logger.warn(`Rejecting call for user ${user.id}: read-only`);
+      this.user = undefined;
+      return this.hangupWithMessage(YEMOT_READ_ONLY_MESSAGE);
     }
   }
 
