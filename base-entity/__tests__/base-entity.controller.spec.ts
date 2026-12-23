@@ -14,7 +14,7 @@ import { ImportFile } from '@shared/entities/ImportFile.entity';
 import * as addressparser from 'addressparser';
 import { IsNotEmpty, IsOptional } from 'class-validator';
 import * as reportUtil from '@shared/utils/report/report.util';
-import { READ_ONLY_MESSAGE } from '../base-entity.util';
+import { ACCESS_ENDED_MESSAGE } from '../base-entity.util';
 
 jest.mock('addressparser');
 
@@ -254,7 +254,7 @@ describe('BaseEntityController', () => {
     const readOnlyReq = (extra: any = {}) => ({ ...createMockCrudRequest(extra), auth: { id: 1 } }) as CrudRequest<any, any>;
 
     beforeEach(() => {
-      const user = { id: 1, isPaid: true, additionalData: { readOnly: true } } as User;
+      const user = { id: 1, isPaid: true, accessEndDate: '2020-01-01' } as User;
       mockUserRepository.findOne = jest.fn().mockResolvedValue(user);
       mockUserRepository.findOneOrFail = jest.fn().mockResolvedValue(user);
       controller = new BaseEntityController<TestEntity>(service, TestEntity, ['preview']);
@@ -269,7 +269,7 @@ describe('BaseEntityController', () => {
 
     it('may run only the actions listed in readOnlyActions', async () => {
       await expect(controller['doAction'](readOnlyReq({ action: 'preview' }), {})).resolves.toEqual({ success: true });
-      await expect(controller['doAction'](readOnlyReq({ action: 'bulkEdit' }), {})).rejects.toThrow(READ_ONLY_MESSAGE);
+      await expect(controller['doAction'](readOnlyReq({ action: 'bulkEdit' }), {})).rejects.toThrow(ACCESS_ENDED_MESSAGE);
       expect(service.doAction).toHaveBeenCalledTimes(1);
     });
 
@@ -277,7 +277,7 @@ describe('BaseEntityController', () => {
       const result = await controller['importExcelFile'](1, 'base64data', 'test.xlsx', ImportFileSource.Email);
       expect(service.createMany).not.toHaveBeenCalled();
       expect(result.fullSuccess).toBe(false);
-      expect(result.response).toContain(READ_ONLY_MESSAGE);
+      expect(result.response).toContain(ACCESS_ENDED_MESSAGE);
     });
   });
 

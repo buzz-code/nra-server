@@ -2,7 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { In } from 'typeorm';
 import userConfig from '../user.config';
 
-describe('userConfig bulkUpdatePaid', () => {
+describe('userConfig bulkUpdateAccessEndDate', () => {
   function makeService() {
     const ServiceClass = userConfig.service as any;
     const repo = { metadata: { columns: [], relations: [], connection: { options: {} } } };
@@ -12,37 +12,7 @@ describe('userConfig bulkUpdatePaid', () => {
     return { service, update };
   }
 
-  const makeReq = (auth: any) => ({ auth, parsed: { extra: { action: 'bulkUpdatePaid', ids: '1,2', isPaid: 'true' } } });
-
-  it('rejects a non-admin caller without updating', async () => {
-    const { service, update } = makeService();
-    await expect(service.doAction(makeReq({ id: 5, permissions: {} }), {})).rejects.toBeInstanceOf(ForbiddenException);
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it('lets an admin update the requested ids', async () => {
-    const { service, update } = makeService();
-    const result = await service.doAction(makeReq({ id: 1, permissions: { admin: true } }), {});
-    expect(update).toHaveBeenCalledWith({ id: In(['1', '2']) }, { isPaid: true });
-    expect(result).toBe('עודכנו 2 משתמשים');
-  });
-});
-
-describe('userConfig bulkUpdateAccessEndDate', () => {
-  function makeService() {
-    const ServiceClass = userConfig.service as any;
-    const repo = { metadata: { columns: [], relations: [], connection: { options: {} } } };
-    const service = new ServiceClass(repo, {});
-    const find = jest.fn().mockResolvedValue([
-      { id: 1, additionalData: { lateValue: 1, trialEndDate: '2025-01-01' } },
-      { id: 2, additionalData: null },
-    ]);
-    const update = jest.fn().mockResolvedValue({ affected: 1 });
-    service.dataSource = { getRepository: jest.fn().mockReturnValue({ find, update }) };
-    return { service, update };
-  }
-
-  const makeReq = (auth: any, trialEndDate?: string) => ({ auth, parsed: { extra: { action: 'bulkUpdateAccessEndDate', ids: '1,2', trialEndDate } } });
+  const makeReq = (auth: any, accessEndDate?: string) => ({ auth, parsed: { extra: { action: 'bulkUpdateAccessEndDate', ids: '1,2', accessEndDate } } });
 
   it('rejects a non-admin caller without updating', async () => {
     const { service, update } = makeService();
@@ -50,18 +20,11 @@ describe('userConfig bulkUpdateAccessEndDate', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it('sets the date and keeps other additionalData keys', async () => {
+  it.each([['2027-08-31', '2027-08-31'], ['null', null]])('sets the date: %s', async (sent, accessEndDate) => {
     const { service, update } = makeService();
-    const result = await service.doAction(makeReq({ id: 1, permissions: { admin: true } }, '2027-08-31'), {});
-    expect(update).toHaveBeenCalledWith({ id: 1 }, { additionalData: { lateValue: 1, trialEndDate: '2027-08-31' } });
-    expect(update).toHaveBeenCalledWith({ id: 2 }, { additionalData: { trialEndDate: '2027-08-31' } });
+    const result = await service.doAction(makeReq({ id: 1, permissions: { admin: true } }, sent), {});
+    expect(update).toHaveBeenCalledWith({ id: In(['1', '2']) }, { accessEndDate });
     expect(result).toBe('עודכנו 2 משתמשים');
-  });
-
-  it('clears the date when empty', async () => {
-    const { service, update } = makeService();
-    await service.doAction(makeReq({ id: 1, permissions: { admin: true } }, 'null'), {});
-    expect(update).toHaveBeenCalledWith({ id: 1 }, { additionalData: { lateValue: 1, trialEndDate: null } });
   });
 });
 
@@ -100,9 +63,28 @@ describe('userConfig write guards', () => {
     await service.createOne({ auth: manager }, one);
     await service.createMany({ auth: manager }, bulk);
     await service.updateOne({ auth: manager }, upd);
-    expect(one).toEqual({ name: 'n' });
+    expect(one).toEqual({ name: 'n', accessEndDate: expect.any(String) });
     expect(bulk.bulk[0]).not.toHaveProperty('permissions');
     expect(upd).not.toHaveProperty('permissions');
+  });
+
+  it('gives new users a month of access, unless a date was sent', async () => {
+    const one: any = { name: 'n' };
+    const bulk: any = { bulk: [{ accessEndDate: '2027-08-31' }, { accessEndDate: null }] };
+    await service.createOne({ auth: admin }, one);
+    await service.createMany({ auth: admin }, bulk);
+    const month = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    expect(one.accessEndDate).toBe(month);
+    expect(bulk.bulk.map(u => u.accessEndDate)).toEqual(['2027-08-31', month]);
+  });
+
+  it('filters by access status', async () => {
+    const andWhere = jest.fn();
+    spies.push(jest.spyOn(proto, 'createBuilder').mockResolvedValue({ alias: 'User', andWhere }));
+    await service.createBuilder({ extra: {} }, {});
+    expect(andWhere).not.toHaveBeenCalled();
+    await service.createBuilder({ extra: { access: 'ended' } }, {});
+    expect(andWhere).toHaveBeenCalledWith('User.accessEndDate < :today', { today: expect.any(String) });
   });
 
   it('lets showUsersData users and admins write', async () => {

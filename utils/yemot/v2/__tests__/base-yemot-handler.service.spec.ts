@@ -180,7 +180,7 @@ describe('BaseYemotHandlerService', () => {
     });
 
     it('hangs up a call to a read-only user', async () => {
-      jest.spyOn(userRepo, 'findOne').mockResolvedValue({ ...mockUser, additionalData: { readOnly: true } } as unknown as User);
+      jest.spyOn(userRepo, 'findOne').mockResolvedValue({ ...mockUser, accessEndDate: '2020-01-01' } as unknown as User);
 
       await handler.testGetUserByDidPhone();
 

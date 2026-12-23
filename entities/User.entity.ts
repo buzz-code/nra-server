@@ -62,6 +62,19 @@ export abstract class User {
   @Column("simple-json", { nullable: true })
   userInfo: any;
 
+  // Last day of access (YYYY-MM-DD): from the day after it the user is read-only. Empty = no limit.
+  @IsOptional({ always: true })
+  @Column("date", { nullable: true })
+  accessEndDate: string | null;
+
+  // Shown instead of the default access notice; {תאריך} is replaced by accessEndDate.
+  @IsOptional({ always: true })
+  @StringType
+  @MaxLength(1000, {})
+  @Column("varchar", { nullable: true, length: 1000 })
+  accessMessage: string | null;
+
+  // Not used by the access rule
   @Column({ default: false })
   isPaid: boolean;
 

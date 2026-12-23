@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
-import { validateBulk, validateUserHasPaid, validateNotTrialEnded, validateAccessNotEnded, validateNotReadOnly, getReadOnlyMessage, READ_ONLY_MESSAGE, ACCESS_ENDED_MESSAGE, getUserAdditionalData, getUserMailAddressFrom } from '../base-entity.util';
+import { validateBulk, validateUserHasPaid, validateNotTrialEnded, validateAccessNotEnded, validateNotReadOnly, getAccessFilter, ACCESS_ENDED_MESSAGE, getUserAdditionalData, getUserMailAddressFrom } from '../base-entity.util';
 import { User } from '@shared/entities/User.entity';
 import { IsString, IsNumber, IsNotEmpty } from 'class-validator';
 import { CrudValidationGroups } from '@dataui/crud';
@@ -85,34 +85,34 @@ describe('base-entity.util', () => {
     });
   });
 
-  describe('access end date (additionalData.trialEndDate)', () => {
-    const daysFromNow = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+  describe('access end date', () => {
+    const day = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const validators = { validateNotReadOnly, validateAccessNotEnded, validateUserHasPaid, validateNotTrialEnded };
 
     for (const [name, validate] of Object.entries(validators)) {
       describe(name, () => {
         it('blocks a paid user after the last day', async () => {
-          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: { trialEndDate: daysFromNow(-2) } });
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ accessEndDate: day(-1) });
           await expect(validate({ id: 1 }, mockDataSource as DataSource)).rejects.toThrow(BadRequestException);
         });
 
         it('allows an active user on the last day itself', async () => {
-          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: { trialEndDate: daysFromNow(-0.5) } });
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ accessEndDate: day(0) });
           await expect(validate({ id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
         });
 
         it('allows an active user with no date', async () => {
-          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: null });
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ accessEndDate: null });
           await expect(validate({ id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
         });
 
-        it('blocks a not-active user even with a future date', async () => {
-          mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: false, additionalData: { trialEndDate: daysFromNow(30) } });
-          await expect(validate({ id: 1 }, mockDataSource as DataSource)).rejects.toThrow(BadRequestException);
+        it('allows an unpaid user until the date', async () => {
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ accessEndDate: day(30) });
+          await expect(validate({ id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
         });
 
         it('never blocks an admin', async () => {
-          mockUserRepository.findOne = jest.fn().mockResolvedValue({ additionalData: { trialEndDate: daysFromNow(-2) } });
+          mockUserRepository.findOne = jest.fn().mockResolvedValue({ accessEndDate: day(-1) });
           await expect(validate({ id: 1, permissions: { admin: true } }, mockDataSource as DataSource)).resolves.not.toThrow();
         });
 
@@ -125,39 +125,27 @@ describe('base-entity.util', () => {
     }
   });
 
-  describe('read-only mark (additionalData.readOnly)', () => {
-    it('explains why the user is read-only', () => {
-      expect(getReadOnlyMessage({ isPaid: true, additionalData: { readOnly: true } })).toBe(READ_ONLY_MESSAGE);
-      expect(getReadOnlyMessage({ isPaid: false, additionalData: { readOnly: true } })).toBe(READ_ONLY_MESSAGE);
-      expect(getReadOnlyMessage({ isPaid: false })).toBe(ACCESS_ENDED_MESSAGE);
-      expect(getReadOnlyMessage({ isPaid: true, additionalData: { readOnly: false } })).toBeNull();
+  it('takes the access rule from the effective user', async () => {
+    const users = { 1: { accessEndDate: null }, 2: { accessEndDate: '2020-01-01' } };
+    mockUserRepository.findOne = jest.fn().mockImplementation(async ({ where }) => users[where.id]);
+    await expect(validateNotReadOnly({ id: 2, effective_id: 1 }, mockDataSource as DataSource)).resolves.not.toThrow();
+    await expect(validateNotReadOnly({ id: 1, effective_id: 2 }, mockDataSource as DataSource)).rejects.toThrow(ACCESS_ENDED_MESSAGE);
+  });
+
+  describe('getAccessFilter', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it.each([['2026-12-22', '2027-08-31'], ['2027-08-31', '2027-08-31'], ['2027-09-01', '2028-08-31']])('on %s the year ends on %s', (today, yearEnd) => {
+      jest.useFakeTimers().setSystemTime(new Date(today + 'T10:00:00Z'));
+      expect(getAccessFilter('yearEnd', 'd')).toEqual(['d >= :yearEnd', { yearEnd }]);
     });
 
-    it('blocks a marked active user', async () => {
-      mockUserRepository.findOne = jest.fn().mockResolvedValue({ isPaid: true, additionalData: { readOnly: true } });
-      await expect(validateNotReadOnly({ id: 1 }, mockDataSource as DataSource)).rejects.toThrow(READ_ONLY_MESSAGE);
-    });
-
-    describe('with an effective user', () => {
-      const mockUsers = (users: Record<number, any>) => {
-        mockUserRepository.findOne = jest.fn().mockImplementation(async ({ where }) => users[where.id]);
-      };
-      const auth = { id: 2, effective_id: 1 };
-
-      it('blocks when only the login user is marked', async () => {
-        mockUsers({ 1: { isPaid: true }, 2: { isPaid: true, additionalData: { readOnly: true } } });
-        await expect(validateNotReadOnly(auth, mockDataSource as DataSource)).rejects.toThrow(READ_ONLY_MESSAGE);
-      });
-
-      it('blocks when the effective user is read-only', async () => {
-        mockUsers({ 1: { isPaid: false }, 2: { isPaid: true } });
-        await expect(validateNotReadOnly(auth, mockDataSource as DataSource)).rejects.toThrow(ACCESS_ENDED_MESSAGE);
-      });
-
-      it('takes the access rule from the effective user only', async () => {
-        mockUsers({ 1: { isPaid: true }, 2: { isPaid: false } });
-        await expect(validateNotReadOnly(auth, mockDataSource as DataSource)).resolves.not.toThrow();
-      });
+    it('builds the other statuses, and nothing without a status', () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-22T10:00:00Z'));
+      expect(getAccessFilter('active', 'd')).toEqual(['(d IS NULL OR d >= :today)', { today: '2026-12-22' }]);
+      expect(getAccessFilter('endingSoon', 'd')).toEqual(['d BETWEEN :today AND :soon', { today: '2026-12-22', soon: '2027-01-21' }]);
+      expect(getAccessFilter('ended', 'd')).toEqual(['d < :today', { today: '2026-12-22' }]);
+      expect(getAccessFilter(undefined, 'd')).toBeUndefined();
     });
   });
 

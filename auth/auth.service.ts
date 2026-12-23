@@ -12,7 +12,7 @@ import * as cookie from 'cookie';
 import { IAuthenticatedUser } from './auth.types';
 import { getYemotLegacyRouteDeadline } from '@shared/utils/yemot/yemot-legacy-route.util';
 import { IUserInitializationService, USER_INITIALIZATION_SERVICE } from './user-initialization.interface';
-import { getReadOnlyMessageByAuth } from '@shared/base-entity/base-entity.util';
+import { getNewUserAccessEndDate, getReadOnlyMessageByAuth } from '@shared/base-entity/base-entity.util';
 import { getMailWorkflowRequestConfig, mailWorkflowUrls } from '@shared/config/mail-workflows';
 
 const MAIL_ALIAS_REGEX = /^[a-z0-9._-]{3,64}$/;
@@ -24,9 +24,6 @@ export interface UpdateProfileData {
   mailAddressTitle?: string;
   mailAddressAlias?: string;
 }
-
-// additionalData keys only an admin may change (through the user resource, not the settings page)
-const ADMIN_MANAGED_KEYS = ['readOnly', 'trialEndDate', 'customTrialMessage', 'customTrialEndedMessage'];
 
 const adminUser: IAuthenticatedUser = {
   id: -1,
@@ -75,8 +72,7 @@ export class AuthService {
       password: pass,
       permissions: {},
       userInfo,
-      isPaid: true,
-      additionalData: { trialEndDate: getNewUserAccessEndDate() },
+      accessEndDate: getNewUserAccessEndDate(),
     });
     const user = await this.userRepository.save(userToCreate);
     
@@ -164,10 +160,9 @@ export class AuthService {
   async updateSettings(userId: number, data: any) {
     const user = await this.findUserOrThrow(userId);
 
-    const settings = Object.fromEntries(Object.entries(data ?? {}).filter(([key]) => !ADMIN_MANAGED_KEYS.includes(key)));
     user.additionalData = {
       ...user.additionalData,
-      ...settings
+      ...data
     };
 
     await this.userRepository.update(user.id, { additionalData: user.additionalData });
@@ -232,11 +227,4 @@ export class AuthService {
       throw new BadRequestException('כתובת המייל כבר תפוסה');
     }
   }
-}
-
-// New users get a month of regular use (last day of access, YYYY-MM-DD)
-export const NEW_USER_ACCESS_DAYS = 30;
-export function getNewUserAccessEndDate(now = new Date()): string {
-  const end = new Date(now.getTime() + NEW_USER_ACCESS_DAYS * 24 * 60 * 60 * 1000);
-  return end.toISOString().slice(0, 10);
 }
