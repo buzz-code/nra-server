@@ -79,9 +79,10 @@ class UserService<T extends Entity | User> extends BaseEntityService<T> {
                 }
                 const ids = getAsArray(req.parsed.extra.ids);
                 if (!ids) return 'לא נבחרו רשומות';
-                // Empty date clears the limit (query params turn an empty input into 'null'/'undefined')
+                // Empty date clears the limit (query params turn an empty input into 'null'/'undefined').
+                // The query parser turns YYYY-MM-DD into a Date at UTC midnight.
                 const date = req.parsed.extra.accessEndDate;
-                const accessEndDate = date && date !== 'null' && date !== 'undefined' ? String(date) : null;
+                const accessEndDate = date && date !== 'null' && date !== 'undefined' ? new Date(date).toISOString().slice(0, 10) : null;
 
                 const result = await this.dataSource.getRepository(User).update({ id: In(ids) }, { accessEndDate });
 

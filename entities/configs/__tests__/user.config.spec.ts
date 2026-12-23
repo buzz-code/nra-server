@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { RequestQueryParser } from '@dataui/crud-request';
 import { In } from 'typeorm';
 import userConfig from '../user.config';
 
@@ -12,7 +13,11 @@ describe('userConfig bulkUpdateAccessEndDate', () => {
     return { service, update };
   }
 
-  const makeReq = (auth: any, accessEndDate?: string) => ({ auth, parsed: { extra: { action: 'bulkUpdateAccessEndDate', ids: '1,2', accessEndDate } } });
+  // Parsed by the real query parser, as in a request: it turns date strings into Date objects
+  const makeReq = (auth: any, accessEndDate: string) => ({
+    auth,
+    parsed: RequestQueryParser.create().parseQuery({ 'extra.action': 'bulkUpdateAccessEndDate', 'extra.ids': '1,2', 'extra.accessEndDate': accessEndDate }),
+  });
 
   it('rejects a non-admin caller without updating', async () => {
     const { service, update } = makeService();
@@ -20,7 +25,7 @@ describe('userConfig bulkUpdateAccessEndDate', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it.each([['2027-08-31', '2027-08-31'], ['null', null]])('sets the date: %s', async (sent, accessEndDate) => {
+  it.each([['2027-08-31', '2027-08-31'], ['null', null], ['undefined', null], ['', null]])('sets the date: %s', async (sent, accessEndDate) => {
     const { service, update } = makeService();
     const result = await service.doAction(makeReq({ id: 1, permissions: { admin: true } }, sent), {});
     expect(update).toHaveBeenCalledWith({ id: In(['1', '2']) }, { accessEndDate });
