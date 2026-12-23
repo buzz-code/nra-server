@@ -282,6 +282,9 @@ export class BaseEntityService<T extends Entity> extends TypeOrmCrudService<T> {
 
     async getDataForExport(req: CrudRequest): Promise<any[]> {
         if (this.exportDefinition?.processReqForExport) {
+            // req.options is the route's own object, shared by every request. processReqForExport
+            // edits its query, so give it a copy, or later reads and updates keep the export joins.
+            req.options = { ...req.options, query: { ...req.options?.query } };
             return this.exportDefinition.processReqForExport(req, this.getDataForExportInner.bind(this));
         } else {
             return this.getDataForExportInner(req);

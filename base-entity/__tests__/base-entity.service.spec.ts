@@ -586,6 +586,23 @@ describe('BaseEntityService', () => {
             expect(mockProcessReqForExport).toHaveBeenCalled();
           });
     
+          it('should not leak processReqForExport query changes to the shared route options', async () => {
+            const query = { join: { student: { eager: false } } };
+            const routeOptions = { ...mockReq.options, query };
+            const req = { ...mockReq, options: routeOptions } as any;
+            const processReqForExport = jest.fn((exportReq: any) => {
+              exportReq.options.query.join = { student: { eager: true } };
+              return Promise.resolve([exportReq.options.query.join]);
+            });
+            Object.defineProperty(service, 'exportDefinition', {
+              get: () => ({ processReqForExport })
+            });
+
+            expect(await service.getDataForExport(req)).toEqual([{ student: { eager: true } }]);
+            expect(routeOptions.query).toBe(query);
+            expect(query).toEqual({ join: { student: { eager: false } } });
+          });
+
           it('should call getDataForExportInner directly when processReqForExport not defined', async () => {
             const mockData = [{ id: 1, name: 'test' }];
             jest.spyOn(service as any, 'getDataForExportInner').mockResolvedValue(mockData);
