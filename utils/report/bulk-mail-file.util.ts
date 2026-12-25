@@ -1,6 +1,6 @@
 import { ISendMailOptions } from "@nestjs-modules/mailer";
 import * as JSZip from 'jszip';
-import { getUserMailAddressFrom, validateUserHasPaid } from "@shared/base-entity/base-entity.util";
+import { getUserMailAddressFrom, validateNotReadOnly } from "@shared/base-entity/base-entity.util";
 import { DataSource } from "typeorm";
 import { MailSendService } from "@shared/utils/mail/mail-send.service";
 import { BulkToZipReportGenerator } from "@shared/utils/report/bulk-to-zip.generator";
@@ -18,7 +18,7 @@ type GetEmailParamsFromData = (params: any, data: ITeacherFileData[]) => Promise
 }>;
 export async function sendBulkTeacherMailWithFile(generator: BulkToZipReportGenerator, params: any[], auth: any, dataSource: DataSource, mailSendService: MailSendService, getEmailParamsFromData: GetEmailParamsFromData): Promise<string> {
     if (params.length > 1) {
-        await validateUserHasPaid(auth, dataSource, 'בחשבון חינמי אפשר לשלוח רק מייל אחד בכל פעם');
+        await validateNotReadOnly(auth, dataSource);
     }
 
     const responses = [];

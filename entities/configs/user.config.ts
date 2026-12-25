@@ -6,7 +6,7 @@ import { getAccessFilter, getNewUserAccessEndDate } from "@shared/base-entity/ba
 import { CreateManyDto, CrudRequest, CrudRequestOptions } from "@dataui/crud";
 import { ParsedRequestParams } from "@dataui/crud-request";
 import { DeepPartial, In } from "typeorm";
-import { getAsArray } from "@shared/utils/queryParam.util";
+import { getAsArray, getAsDate } from "@shared/utils/queryParam.util";
 import { hasPermission, isAdmin, permissionKeys } from "@shared/utils/permissionsUtil";
 import { ForbiddenException } from "@nestjs/common";
 
@@ -40,7 +40,7 @@ class UserService<T extends Entity | User> extends BaseEntityService<T> {
     // extra.access: active / endingSoon / yearEnd / ended
     async createBuilder(parsed: ParsedRequestParams, options: CrudRequestOptions, many = true, withDeleted = false) {
         const builder = await super.createBuilder(parsed, options, many, withDeleted);
-        const condition = getAccessFilter((parsed.extra as any)?.access, `${builder.alias}.accessEndDate`);
+        const condition = getAccessFilter((parsed.extra as { access?: string } | undefined)?.access, `${builder.alias}.accessEndDate`);
         return condition ? builder.andWhere(...condition) : builder;
     }
 
@@ -81,8 +81,7 @@ class UserService<T extends Entity | User> extends BaseEntityService<T> {
                 if (!ids) return 'לא נבחרו רשומות';
                 // Empty date clears the limit (query params turn an empty input into 'null'/'undefined').
                 // The query parser turns YYYY-MM-DD into a Date at UTC midnight.
-                const date = req.parsed.extra.accessEndDate;
-                const accessEndDate = date && date !== 'null' && date !== 'undefined' ? new Date(date).toISOString().slice(0, 10) : null;
+                const accessEndDate = getAsDate(req.parsed.extra.accessEndDate)?.toISOString().slice(0, 10) ?? null;
 
                 const result = await this.dataSource.getRepository(User).update({ id: In(ids) }, { accessEndDate });
 

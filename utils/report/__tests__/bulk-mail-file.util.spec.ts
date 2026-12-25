@@ -18,7 +18,7 @@ describe('bulk-mail-file.util', () => {
 let mockAuth: any;
   let mockParams: any[];
   let mockGetEmailParamsFromData: jest.Mock;
-  let mockValidateUserHasPaid: jest.SpyInstance;
+  let mockValidateNotReadOnly: jest.SpyInstance;
 
   beforeEach(() => {
     mockGenerator = {
@@ -44,7 +44,7 @@ let mockAuth: any;
     jest.spyOn(BaseEntityUtil, 'getUserMailAddressFrom')
       .mockResolvedValue({ address: 'from@example.com', name: 'Sender' });
 
-    mockValidateUserHasPaid = jest.spyOn(BaseEntityUtil, 'validateUserHasPaid')
+    mockValidateNotReadOnly = jest.spyOn(BaseEntityUtil, 'validateNotReadOnly')
       .mockResolvedValue(undefined);
 
     (JSZip.loadAsync as jest.Mock) = jest.fn().mockResolvedValue({
@@ -61,7 +61,7 @@ let mockAuth: any;
     jest.clearAllMocks();
   });
 
-  it('should validate user has paid when sending multiple emails', async () => {
+  it('should validate user is not read-only when sending multiple emails', async () => {
     mockGenerator.getReportData.mockResolvedValue([{ teacher: mockTeacher }]);
     mockGenerator.getFileBuffer.mockResolvedValue(Buffer.from('test'));
 
@@ -74,14 +74,13 @@ let mockAuth: any;
       mockGetEmailParamsFromData
     );
 
-    expect(mockValidateUserHasPaid).toHaveBeenCalledWith(
+    expect(mockValidateNotReadOnly).toHaveBeenCalledWith(
       mockAuth,
-      mockDataSource,
-      'בחשבון חינמי אפשר לשלוח רק מייל אחד בכל פעם'
+      mockDataSource
     );
   });
 
-  it('should not validate user has paid when sending single email', async () => {
+  it('should not check read-only when sending single email', async () => {
     mockGenerator.getReportData.mockResolvedValue([{ teacher: mockTeacher }]);
     mockGenerator.getFileBuffer.mockResolvedValue(Buffer.from('test'));
 
@@ -94,7 +93,7 @@ let mockAuth: any;
       mockGetEmailParamsFromData
     );
 
-    expect(mockValidateUserHasPaid).not.toHaveBeenCalled();
+    expect(mockValidateNotReadOnly).not.toHaveBeenCalled();
   });
 
   it('should send email with attachments when teacher has email', async () => {
