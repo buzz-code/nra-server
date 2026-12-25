@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
-import { validateBulk, validateUserHasPaid, validateNotTrialEnded, validateAccessNotEnded, validateNotReadOnly, getAccessFilter, ACCESS_ENDED_MESSAGE, getUserAdditionalData, getUserMailAddressFrom } from '../base-entity.util';
+import { validateBulk, validateUserHasPaid, validateNotTrialEnded, validateNotReadOnly, getAccessFilter, ACCESS_ENDED_MESSAGE, getUserAdditionalData, getUserMailAddressFrom } from '../base-entity.util';
 import { User } from '@shared/entities/User.entity';
 import { IsString, IsNumber, IsNotEmpty } from 'class-validator';
 import { CrudValidationGroups } from '@dataui/crud';
@@ -87,7 +87,7 @@ describe('base-entity.util', () => {
 
   describe('access end date', () => {
     const day = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const validators = { validateNotReadOnly, validateAccessNotEnded, validateUserHasPaid, validateNotTrialEnded };
+    const validators = { validateNotReadOnly, validateUserHasPaid, validateNotTrialEnded };
 
     for (const [name, validate] of Object.entries(validators)) {
       describe(name, () => {

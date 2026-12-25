@@ -92,17 +92,13 @@ export async function validateNotReadOnly(auth: any, dataSource: DataSource) {
     }
 }
 
-// Kept for existing callers: same check as validateNotReadOnly.
-export async function validateAccessNotEnded(auth: any, dataSource: DataSource) {
+// Kept for existing callers: same check as validateNotReadOnly, the message is ignored.
+export async function validateUserHasPaid(auth: any, dataSource: DataSource, _message?: string) {
     await validateNotReadOnly(auth, dataSource);
 }
 
-export async function validateUserHasPaid(auth: any, dataSource: DataSource, _message?: string) {
-    await validateAccessNotEnded(auth, dataSource);
-}
-
 export async function validateNotTrialEnded(auth: any, dataSource: DataSource, _message?: string) {
-    await validateAccessNotEnded(auth, dataSource);
+    await validateNotReadOnly(auth, dataSource);
 }
 
 export async function getUserAdditionalData(userId: number, dataSource: DataSource): Promise<Record<string, any>> {
